@@ -1,0 +1,13 @@
+{
+  "actorSpecification": 1,
+  "name": "citepulse-mcp",
+  "title": "CitePulse MCP: Academic Citation Verification",
+  "description": "Verify DOIs, audit reference lists, search papers and expand citation graphs with SHA-256 receipts.",
+  "version": "1.0",
+  "usesStandbyMode": true,
+  "webServerMcpPath": "/mcp",
+  "webServerSchema": "../openapi.json",
+  "input": "../apps/apify-actor/.actor/input_schema.json",
+  "output": "../apps/apify-actor/.actor/output_schema.json",
+  "dockerfile": "../apps/apify-actor/Dockerfile"
+}

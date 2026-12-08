@@ -1,0 +1,23 @@
+{
+  "title": "CitePulse MCP input",
+  "description": "Choose a citation tool and provide its JSON arguments.",
+  "type": "object",
+  "schemaVersion": 1,
+  "properties": {
+    "tool": {
+      "title": "Tool",
+      "description": "Select a citation verification, search, graph or audit tool.",
+      "type": "string",
+      "enum": ["verify_doi_and_citation", "search_papers_structured", "citation_graph_expand", "check_reference_list"],
+      "default": "verify_doi_and_citation"
+    },
+    "arguments": {
+      "title": "Arguments",
+      "description": "JSON object for the selected tool. See the OpenAPI document for its input schema.",
+      "type": "object",
+      "editor": "json",
+      "prefill": { "doi": "10.1038/nature12373" }
+    }
+  },
+  "required": ["tool", "arguments"]
+}

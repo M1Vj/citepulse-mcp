@@ -1,0 +1,24 @@
+{
+  "name": "citepulse-mcp",
+  "version": "1.0.0",
+  "description": "Academic citation verification MCP server, REST API, Apify Actor, and CLI.",
+  "private": true,
+  "license": "MIT",
+  "author": "Vj Mabansag",
+  "type": "module",
+  "packageManager": "bun@1.3.7",
+  "workspaces": ["packages/*", "apps/*"],
+  "bin": { "citepulse": "./apps/cli/src/cli.ts" },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc -p packages/core/tsconfig.json && tsc -p apps/worker/tsconfig.json && tsc -p tsconfig.json",
+    "cli": "bun apps/cli/src/cli.ts",
+    "worker:dev": "wrangler dev --config apps/worker/wrangler.toml",
+    "openapi:generate": "bun scripts/generate-openapi.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.7",
+    "typescript": "5.9.3",
+    "wrangler": "^4.79.0"
+  }
+}

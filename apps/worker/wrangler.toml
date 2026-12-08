@@ -1,0 +1,9 @@
+name = "citepulse-mcp"
+main = "src/index.ts"
+compatibility_date = "2026-04-01"
+
+[vars]
+CITEPULSE_PAYMENT_MODE = "hybrid"
+
+# Worker secrets: CITEPULSE_API_KEYS_SHA256, CITEPULSE_X402_PAY_TO,
+# CITEPULSE_X402_FACILITATOR_URL, OPENALEX_API_KEY, CROSSREF_MAILTO.

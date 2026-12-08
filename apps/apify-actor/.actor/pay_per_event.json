@@ -1,0 +1,22 @@
+{
+  "citation-verify": {
+    "eventTitle": "Citation verification",
+    "eventDescription": "One completed DOI or citation verification receipt.",
+    "eventPriceUsd": 0.010
+  },
+  "paper-search": {
+    "eventTitle": "Paper search",
+    "eventDescription": "One completed multisource paper search receipt.",
+    "eventPriceUsd": 0.005
+  },
+  "citation-graph": {
+    "eventTitle": "Citation graph expansion",
+    "eventDescription": "One completed incoming and outgoing citation graph receipt.",
+    "eventPriceUsd": 0.010
+  },
+  "reference-list-audit": {
+    "eventTitle": "Reference list audit",
+    "eventDescription": "One completed audit receipt covering up to 25 references.",
+    "eventPriceUsd": 0.020
+  }
+}

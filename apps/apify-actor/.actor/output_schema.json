@@ -1,0 +1,14 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "CitePulse MCP receipts",
+  "description": "Read the SHA-256 citation receipts from the default dataset.",
+  "type": "object",
+  "properties": {
+    "receipts": {
+      "type": "string",
+      "title": "Citation receipts",
+      "description": "Completed citepulse_receipt_v1 results from single-run mode.",
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    }
+  }
+}

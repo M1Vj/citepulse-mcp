@@ -1,0 +1,1657 @@
+{
+  "openapi": "3.0.2",
+  "info": {
+    "title": "CitePulse MCP",
+    "version": "1.0.0",
+    "description": "Verify, discover and audit academic citations using official metadata APIs."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "Bearer": []
+    },
+    {
+      "ApiKey": []
+    },
+    {
+      "RapidApiProxy": []
+    },
+    {
+      "PaymentSignature": []
+    },
+    {}
+  ],
+  "paths": {
+    "/v1/verify_doi_and_citation": {
+      "post": {
+        "operationId": "verify_doi_and_citation",
+        "summary": "verify doi and citation",
+        "description": "Verify a DOI or citation against Crossref, OpenAlex and DataCite. Return field checks, retraction evidence, BibTeX and APA.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "doi"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "title"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "doi": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 542,
+                    "description": "DOI or doi.org URL"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "authors": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 150
+                    }
+                  },
+                  "year": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9999
+                  },
+                  "venue": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                }
+              },
+              "example": {
+                "doi": "10.1038/nature12373"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Completed citation receipt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "type": "string",
+                      "enum": [
+                        "citepulse_receipt_v1"
+                      ]
+                    },
+                    "tool": {
+                      "type": "string",
+                      "enum": [
+                        "verify_doi_and_citation"
+                      ]
+                    },
+                    "input": {
+                      "type": "object"
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "crossref",
+                          "openalex",
+                          "arxiv",
+                          "datacite"
+                        ]
+                      }
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/Verification"
+                    },
+                    "not_tested": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "receipt_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "tool",
+                    "input",
+                    "sources",
+                    "result",
+                    "not_tested",
+                    "receipt_sha256"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Worker API key authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment required or settlement unconfirmed. Receipt withheld.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Required upstream response unavailable. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Upstream deadline exceeded. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/search_papers_structured": {
+      "post": {
+        "operationId": "search_papers_structured",
+        "summary": "search papers structured",
+        "description": "Search OpenAlex, arXiv and Crossref and return up to 25 deduplicated bibliographic records.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 25,
+                    "default": 10
+                  }
+                }
+              },
+              "example": {
+                "query": "citation analysis",
+                "limit": 10
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Completed citation receipt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "type": "string",
+                      "enum": [
+                        "citepulse_receipt_v1"
+                      ]
+                    },
+                    "tool": {
+                      "type": "string",
+                      "enum": [
+                        "search_papers_structured"
+                      ]
+                    },
+                    "input": {
+                      "type": "object"
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "crossref",
+                          "openalex",
+                          "arxiv",
+                          "datacite"
+                        ]
+                      }
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/PaperSearch"
+                    },
+                    "not_tested": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "receipt_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "tool",
+                    "input",
+                    "sources",
+                    "result",
+                    "not_tested",
+                    "receipt_sha256"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Worker API key authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment required or settlement unconfirmed. Receipt withheld.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Required upstream response unavailable. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Upstream deadline exceeded. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/citation_graph_expand": {
+      "post": {
+        "operationId": "citation_graph_expand",
+        "summary": "citation graph expand",
+        "description": "Expand incoming and outgoing OpenAlex citation links and report annual citation velocity for a DOI or OpenAlex work ID.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "doi"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "openalex_id"
+                    ]
+                  }
+                ],
+                "properties": {
+                  "doi": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 542,
+                    "description": "DOI or doi.org URL"
+                  },
+                  "openalex_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 25,
+                    "default": 10
+                  }
+                }
+              },
+              "example": {
+                "openalex_id": "W2741809807",
+                "limit": 5
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Completed citation receipt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "type": "string",
+                      "enum": [
+                        "citepulse_receipt_v1"
+                      ]
+                    },
+                    "tool": {
+                      "type": "string",
+                      "enum": [
+                        "citation_graph_expand"
+                      ]
+                    },
+                    "input": {
+                      "type": "object"
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "crossref",
+                          "openalex",
+                          "arxiv",
+                          "datacite"
+                        ]
+                      }
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/Graph"
+                    },
+                    "not_tested": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "receipt_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "tool",
+                    "input",
+                    "sources",
+                    "result",
+                    "not_tested",
+                    "receipt_sha256"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Worker API key authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment required or settlement unconfirmed. Receipt withheld.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Required upstream response unavailable. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Upstream deadline exceeded. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/check_reference_list": {
+      "post": {
+        "operationId": "check_reference_list",
+        "summary": "check reference list",
+        "description": "Audit up to 25 references for metadata mismatches, missing matches and retractions in one receipt.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "references"
+                ],
+                "properties": {
+                  "references": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 542,
+                          "description": "DOI or doi.org URL"
+                        },
+                        {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "anyOf": [
+                            {
+                              "required": [
+                                "doi"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "title"
+                              ]
+                            }
+                          ],
+                          "properties": {
+                            "doi": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 542,
+                              "description": "DOI or doi.org URL"
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "authors": {
+                              "type": "array",
+                              "minItems": 1,
+                              "maxItems": 100,
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 150
+                              }
+                            },
+                            "year": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9999
+                            },
+                            "venue": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "example": {
+                "references": [
+                  "10.1038/nature12373",
+                  {
+                    "title": "Attention Is All You Need",
+                    "authors": [
+                      "Ashish Vaswani"
+                    ],
+                    "year": 2017
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Completed citation receipt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "schema_version": {
+                      "type": "string",
+                      "enum": [
+                        "citepulse_receipt_v1"
+                      ]
+                    },
+                    "tool": {
+                      "type": "string",
+                      "enum": [
+                        "check_reference_list"
+                      ]
+                    },
+                    "input": {
+                      "type": "object"
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "crossref",
+                          "openalex",
+                          "arxiv",
+                          "datacite"
+                        ]
+                      }
+                    },
+                    "result": {
+                      "$ref": "#/components/schemas/ReferenceAudit"
+                    },
+                    "not_tested": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "receipt_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    }
+                  },
+                  "required": [
+                    "schema_version",
+                    "tool",
+                    "input",
+                    "sources",
+                    "result",
+                    "not_tested",
+                    "receipt_sha256"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Worker API key authentication failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment required or settlement unconfirmed. Receipt withheld.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Required upstream response unavailable. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Upstream deadline exceeded. No Apify tool event.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Service readiness.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "openapi",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OpenAPI document.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ]
+      },
+      "Paper": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "year": {
+            "type": "integer",
+            "nullable": true
+          },
+          "venue": {
+            "type": "string",
+            "nullable": true
+          },
+          "doi": {
+            "type": "string",
+            "nullable": true
+          },
+          "arxiv_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "openalex_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "citation_count": {
+            "type": "integer",
+            "nullable": true
+          },
+          "open_access_pdf_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "bibtex": {
+            "type": "string",
+            "nullable": true
+          },
+          "apa": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "title",
+          "authors",
+          "year",
+          "venue",
+          "doi",
+          "arxiv_id",
+          "openalex_id",
+          "citation_count",
+          "open_access_pdf_url",
+          "bibtex",
+          "apa"
+        ]
+      },
+      "Verification": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "partial"
+            ]
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "mismatch",
+              "not_found",
+              "retracted",
+              "ambiguous",
+              "unavailable"
+            ]
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "doi",
+              "title",
+              "doi_not_found",
+              "no_close_title",
+              "ambiguous_title"
+            ]
+          },
+          "is_retracted": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "metrics": {
+            "type": "object",
+            "properties": {
+              "title_similarity": {
+                "type": "number",
+                "nullable": true
+              },
+              "author_surname_overlap": {
+                "type": "number",
+                "nullable": true
+              },
+              "year_delta": {
+                "type": "integer",
+                "nullable": true
+              },
+              "venue_similarity": {
+                "type": "number",
+                "nullable": true
+              }
+            },
+            "required": [
+              "title_similarity",
+              "author_surname_overlap",
+              "year_delta",
+              "venue_similarity"
+            ]
+          },
+          "field_status": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "enum": [
+                  "match",
+                  "mismatch",
+                  "unavailable",
+                  "not_claimed"
+                ]
+              },
+              "authors": {
+                "type": "string",
+                "enum": [
+                  "match",
+                  "mismatch",
+                  "unavailable",
+                  "not_claimed"
+                ]
+              },
+              "year": {
+                "type": "string",
+                "enum": [
+                  "match",
+                  "mismatch",
+                  "unavailable",
+                  "not_claimed"
+                ]
+              },
+              "venue": {
+                "type": "string",
+                "enum": [
+                  "match",
+                  "mismatch",
+                  "unavailable",
+                  "not_claimed"
+                ]
+              }
+            },
+            "required": [
+              "title",
+              "authors",
+              "year",
+              "venue"
+            ]
+          },
+          "canonical": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "authors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "year": {
+                "type": "integer",
+                "nullable": true
+              },
+              "venue": {
+                "type": "string",
+                "nullable": true
+              },
+              "doi": {
+                "type": "string",
+                "nullable": true
+              },
+              "arxiv_id": {
+                "type": "string",
+                "nullable": true
+              },
+              "openalex_id": {
+                "type": "string",
+                "nullable": true
+              },
+              "citation_count": {
+                "type": "integer",
+                "nullable": true
+              },
+              "open_access_pdf_url": {
+                "type": "string",
+                "nullable": true
+              },
+              "bibtex": {
+                "type": "string",
+                "nullable": true
+              },
+              "apa": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "title",
+              "authors",
+              "year",
+              "venue",
+              "doi",
+              "arxiv_id",
+              "openalex_id",
+              "citation_count",
+              "open_access_pdf_url",
+              "bibtex",
+              "apa"
+            ],
+            "nullable": true
+          },
+          "retraction_evidence": {
+            "type": "object",
+            "properties": {
+              "indexed_flag": {
+                "type": "boolean",
+                "nullable": true
+              },
+              "crossref_retraction_notice": {
+                "type": "boolean",
+                "nullable": true
+              }
+            },
+            "required": [
+              "indexed_flag",
+              "crossref_retraction_notice"
+            ]
+          },
+          "source_results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "crossref",
+                    "openalex",
+                    "arxiv",
+                    "datacite"
+                  ]
+                },
+                "candidates": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "matched_doi": {
+                  "type": "boolean",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "source",
+                "candidates",
+                "matched_doi"
+              ]
+            }
+          }
+        },
+        "required": [
+          "status",
+          "verdict",
+          "match",
+          "is_retracted",
+          "metrics",
+          "field_status",
+          "canonical",
+          "retraction_evidence",
+          "source_results"
+        ]
+      },
+      "PaperSearch": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "partial"
+            ]
+          },
+          "papers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Paper"
+            }
+          },
+          "counts_by_source": {
+            "type": "object",
+            "properties": {
+              "openalex": {
+                "type": "integer",
+                "nullable": true
+              },
+              "arxiv": {
+                "type": "integer",
+                "nullable": true
+              },
+              "crossref": {
+                "type": "integer",
+                "nullable": true
+              }
+            },
+            "required": [
+              "openalex",
+              "arxiv",
+              "crossref"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "papers",
+          "counts_by_source"
+        ]
+      },
+      "Graph": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "found",
+              "not_found"
+            ]
+          },
+          "work": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "authors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "year": {
+                "type": "integer",
+                "nullable": true
+              },
+              "venue": {
+                "type": "string",
+                "nullable": true
+              },
+              "doi": {
+                "type": "string",
+                "nullable": true
+              },
+              "arxiv_id": {
+                "type": "string",
+                "nullable": true
+              },
+              "openalex_id": {
+                "type": "string",
+                "nullable": true
+              },
+              "citation_count": {
+                "type": "integer",
+                "nullable": true
+              },
+              "open_access_pdf_url": {
+                "type": "string",
+                "nullable": true
+              },
+              "bibtex": {
+                "type": "string",
+                "nullable": true
+              },
+              "apa": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "title",
+              "authors",
+              "year",
+              "venue",
+              "doi",
+              "arxiv_id",
+              "openalex_id",
+              "citation_count",
+              "open_access_pdf_url",
+              "bibtex",
+              "apa"
+            ],
+            "nullable": true
+          },
+          "referenced_count": {
+            "type": "integer",
+            "nullable": true
+          },
+          "referenced_works": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Paper"
+            }
+          },
+          "citing_works": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Paper"
+            }
+          },
+          "citation_velocity": {
+            "type": "object",
+            "properties": {
+              "counts_by_year": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "year": {
+                      "type": "integer"
+                    },
+                    "cited_by_count": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "year",
+                    "cited_by_count"
+                  ]
+                }
+              },
+              "latest_reported_year": {
+                "type": "integer",
+                "nullable": true
+              },
+              "latest_year_citations": {
+                "type": "integer",
+                "nullable": true
+              },
+              "previous_year_citations": {
+                "type": "integer",
+                "nullable": true
+              },
+              "year_over_year_delta": {
+                "type": "integer",
+                "nullable": true
+              },
+              "year_over_year_percent": {
+                "type": "number",
+                "nullable": true
+              }
+            },
+            "required": [
+              "counts_by_year",
+              "latest_reported_year",
+              "latest_year_citations",
+              "previous_year_citations",
+              "year_over_year_delta",
+              "year_over_year_percent"
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "status",
+          "work",
+          "referenced_count",
+          "referenced_works",
+          "citing_works",
+          "citation_velocity"
+        ]
+      },
+      "ReferenceAudit": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "partial"
+            ]
+          },
+          "total": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "verified": {
+                "type": "integer"
+              },
+              "mismatch": {
+                "type": "integer"
+              },
+              "not_found": {
+                "type": "integer"
+              },
+              "retracted": {
+                "type": "integer"
+              },
+              "ambiguous": {
+                "type": "integer"
+              },
+              "unavailable": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "verified",
+              "mismatch",
+              "not_found",
+              "retracted",
+              "ambiguous",
+              "unavailable"
+            ]
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "claim": {
+                  "type": "object"
+                },
+                "flags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "complete",
+                    "partial"
+                  ]
+                },
+                "verdict": {
+                  "type": "string",
+                  "enum": [
+                    "verified",
+                    "mismatch",
+                    "not_found",
+                    "retracted",
+                    "ambiguous",
+                    "unavailable"
+                  ]
+                },
+                "match": {
+                  "type": "string",
+                  "enum": [
+                    "doi",
+                    "title",
+                    "doi_not_found",
+                    "no_close_title",
+                    "ambiguous_title"
+                  ]
+                },
+                "is_retracted": {
+                  "type": "boolean",
+                  "nullable": true
+                },
+                "metrics": {
+                  "type": "object",
+                  "properties": {
+                    "title_similarity": {
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "author_surname_overlap": {
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "year_delta": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "venue_similarity": {
+                      "type": "number",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "title_similarity",
+                    "author_surname_overlap",
+                    "year_delta",
+                    "venue_similarity"
+                  ]
+                },
+                "field_status": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "enum": [
+                        "match",
+                        "mismatch",
+                        "unavailable",
+                        "not_claimed"
+                      ]
+                    },
+                    "authors": {
+                      "type": "string",
+                      "enum": [
+                        "match",
+                        "mismatch",
+                        "unavailable",
+                        "not_claimed"
+                      ]
+                    },
+                    "year": {
+                      "type": "string",
+                      "enum": [
+                        "match",
+                        "mismatch",
+                        "unavailable",
+                        "not_claimed"
+                      ]
+                    },
+                    "venue": {
+                      "type": "string",
+                      "enum": [
+                        "match",
+                        "mismatch",
+                        "unavailable",
+                        "not_claimed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "authors",
+                    "year",
+                    "venue"
+                  ]
+                },
+                "canonical": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "authors": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "year": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "venue": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "doi": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "arxiv_id": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "openalex_id": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "citation_count": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "open_access_pdf_url": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "bibtex": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "apa": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "authors",
+                    "year",
+                    "venue",
+                    "doi",
+                    "arxiv_id",
+                    "openalex_id",
+                    "citation_count",
+                    "open_access_pdf_url",
+                    "bibtex",
+                    "apa"
+                  ],
+                  "nullable": true
+                },
+                "retraction_evidence": {
+                  "type": "object",
+                  "properties": {
+                    "indexed_flag": {
+                      "type": "boolean",
+                      "nullable": true
+                    },
+                    "crossref_retraction_notice": {
+                      "type": "boolean",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "indexed_flag",
+                    "crossref_retraction_notice"
+                  ]
+                },
+                "source_results": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "crossref",
+                          "openalex",
+                          "arxiv",
+                          "datacite"
+                        ]
+                      },
+                      "candidates": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "matched_doi": {
+                        "type": "boolean",
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "candidates",
+                      "matched_doi"
+                    ]
+                  }
+                },
+                "not_tested": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "index",
+                "claim",
+                "flags",
+                "status",
+                "verdict",
+                "match",
+                "is_retracted",
+                "metrics",
+                "field_status",
+                "canonical",
+                "retraction_evidence",
+                "source_results",
+                "not_tested"
+              ]
+            }
+          }
+        },
+        "required": [
+          "status",
+          "total",
+          "summary",
+          "references"
+        ]
+      }
+    },
+    "securitySchemes": {
+      "Bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "ApiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      },
+      "RapidApiProxy": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-RapidAPI-Proxy-Secret"
+      },
+      "PaymentSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "PAYMENT-SIGNATURE"
+      }
+    }
+  }
+}
