@@ -1,6 +1,8 @@
 # CitePulse MCP
 
-**[Prepare a request to check a DOI against its citation](https://m1vj.github.io/agentic-proof-web/tools/#citepulse)** in the free input builder. Copy the JSON into [CitePulse on Apify](https://apify.com/m1vj/citepulse-mcp) to run it for $0.010 per citation check. Confirm current pricing before starting.
+**[Prepare a bibliography check](https://m1vj.github.io/agentic-proof-web/tools/#references)** by pasting up to 25 DOIs, one per line. To compare titles, paste the DOI and title columns together from a spreadsheet. For one paper, use the [single citation form](https://m1vj.github.io/agentic-proof-web/tools/#citepulse).
+
+Both forms prepare JSON for free in your browser. Review the data before sharing it. [CitePulse on Apify](https://apify.com/m1vj/citepulse-mcp) charges $0.020 per list audit event or $0.010 per single citation event. Partial results can also be billed. Confirm current pricing before starting.
 
 CitePulse checks citations against academic indexes and returns a JSON receipt with the match, field-level evidence and a SHA-256 digest. It runs as an Apify Standby Actor, Cloudflare Worker or local CLI. It queries Crossref, OpenAlex, arXiv and DataCite over HTTPS. PDF links are metadata only.
 
