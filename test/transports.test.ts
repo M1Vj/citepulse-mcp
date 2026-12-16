@@ -328,11 +328,9 @@ test("Actor config, registry metadata and price declarations agree with the tool
     expect(actor.usesStandbyMode).toBe(true);
     expect(actor.webServerMcpPath).toBe("/mcp");
     for (const field of ["input", "output", "dockerfile", "webServerSchema"]) await access(new URL(actor[field], path));
-    if (actorPath.includes("apify-actor")) {
-      expect(actor.dockerContextDir).toBe("../../..");
-      expect(actor.readme).toBe("../../../README.md");
-      await access(new URL(actor.readme, path));
-    }
+    expect(new URL(actor.readme, path).pathname).toBe(new URL("../apps/apify-actor/.actor/README.md", import.meta.url).pathname);
+    await access(new URL(actor.readme, path));
+    if (actorPath.includes("apify-actor")) expect(actor.dockerContextDir).toBe("../../..");
   }
 });
 

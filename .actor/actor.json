@@ -5,6 +5,7 @@
   "description": "Verify DOIs, audit reference lists, search papers and expand citation graphs with SHA-256 receipts.",
   "version": "1.0",
   "usesStandbyMode": true,
+  "readme": "../apps/apify-actor/.actor/README.md",
   "webServerMcpPath": "/mcp",
   "webServerSchema": "../openapi.json",
   "input": "../apps/apify-actor/.actor/input_schema.json",

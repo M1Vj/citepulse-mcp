@@ -7,7 +7,7 @@
   "usesStandbyMode": true,
   "webServerMcpPath": "/mcp",
   "dockerContextDir": "../../..",
-  "readme": "../../../README.md",
+  "readme": "./README.md",
   "webServerSchema": "../../../openapi.json",
   "input": "./input_schema.json",
   "output": "./output_schema.json",
