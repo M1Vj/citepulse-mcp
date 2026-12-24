@@ -36,7 +36,29 @@ export function normalizeTitle(text: string): string {
     .replace(/[’']/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
+function titleLanguageTokens(text: string): string[] {
+  return text.normalize("NFKC").toLowerCase()
+    .match(/(?<![\p{L}\p{N}])(?:c\+\+|[cf]#|[cf](?!\p{L}))/gu) ?? [];
+}
+
+function compatibleTitleLanguageSymbols(left: string, right: string): boolean {
+  const l = titleLanguageTokens(left);
+  const r = titleLanguageTokens(right);
+  const relevantFamilies = new Set([...l, ...r]
+    .filter((token) => token.length > 1)
+    .map((token) => token.charAt(0)));
+  if (!relevantFamilies.size) return true;
+  const significant = (tokens: string[]) => tokens.filter((token) => relevantFamilies.has(token.charAt(0)));
+  const ls = significant(l);
+  const rs = significant(r);
+  return ls.length === rs.length && ls.every((token, index) => token === rs[index]);
+}
+
 export function titleSimilarity(left: string, right: string): number {
+  return compatibleTitleLanguageSymbols(left, right) ? normalizedTextSimilarity(left, right) : 0;
+}
+
+export function normalizedTextSimilarity(left: string, right: string): number {
   const normalizedLeft = normalizeTitle(left);
   const normalizedRight = normalizeTitle(right);
   if (!normalizedLeft || !normalizedRight) return 0;
@@ -80,18 +102,44 @@ function surname(author: Person): string {
   return normalizeTitle(author.organization ? author.name : author.family ?? person(author.name).family ?? author.name);
 }
 
+export function surnameEvidence(claimed: string[], indexed: Person[]): { overlap: number; usedAbbreviation: boolean } {
+  const organizationNames = new Set(indexed.filter((author) => author.organization).map(surname).filter(Boolean));
+  const indexedFamilies = new Set(indexed.filter((author) => !author.organization).map(surname).filter(Boolean));
+  const claimedOrganizations = new Set<string>();
+  const claimedFamilies = new Set<string>();
+  for (const name of claimed) {
+    const normalized = normalizeTitle(name);
+    if (organizationNames.has(normalized)) claimedOrganizations.add(normalized);
+    else {
+      const family = surname(person(name));
+      if (family) claimedFamilies.add(family);
+    }
+  }
+  const total = claimedOrganizations.size + claimedFamilies.size;
+  if (!total) return { overlap: 0, usedAbbreviation: false };
+
+  const used = new Set<string>();
+  for (const family of claimedFamilies) {
+    if (indexedFamilies.has(family)) used.add(family);
+  }
+  let matched = claimedOrganizations.size + used.size;
+  let usedAbbreviation = false;
+  for (const family of claimedFamilies) {
+    if (family.includes(" ") || indexedFamilies.has(family)) continue;
+    // A short claimed surname may abbreviate one distinct, otherwise-unused indexed family.
+    const candidates = [...indexedFamilies].filter((name) => name.endsWith(" " + family));
+    const candidate = candidates.length === 1 ? candidates[0] : undefined;
+    if (candidate && !used.has(candidate)) {
+      used.add(candidate);
+      matched++;
+      usedAbbreviation = true;
+    }
+  }
+  return { overlap: Math.round(10000 * matched / total) / 10000, usedAbbreviation };
+}
+
 export function surnameOverlap(claimed: string[], indexed: Person[]): number {
-  const claimedSurnames = [...new Set(claimed.map((name) => surname(person(name))).filter(Boolean))];
-  const indexedSurnames = new Set(indexed.flatMap((author) => {
-    const name = surname(author);
-    return author.organization ? [name] : [name, name.split(" ").at(-1)!];
-  }).filter(Boolean));
-  if (!claimedSurnames.length) return 0;
-  const organizationNames = new Set(indexed.filter((author) => author.organization).map(surname));
-  const matched = claimedSurnames.filter((name) => indexedSurnames.has(name) || indexedSurnames.has(name.split(" ").at(-1)!));
-  const matchingOrganizations = new Set(claimed.filter((name) => organizationNames.has(normalizeTitle(name))).map((name) => surname(person(name))));
-  for (const name of matchingOrganizations) if (!matched.includes(name)) matched.push(name);
-  return Math.round(10000 * matched.length / claimedSurnames.length) / 10000;
+  return surnameEvidence(claimed, indexed).overlap;
 }
 
 export function doiPath(doi: string): string {
@@ -200,6 +248,7 @@ function hasSameIdentifier(left: Paper, right: Paper): boolean {
 function samePaper(left: Paper, right: Paper): boolean {
   if (hasSameIdentifier(left, right)) return true;
   if ((left.doi && right.doi) || (arxivFor(left) && arxivFor(right)) || (left.openAlexId && right.openAlexId)) return false;
+  if (!compatibleTitleLanguageSymbols(left.title, right.title)) return false;
   const title = normalizeTitle(left.title);
   if (!title || title !== normalizeTitle(right.title)) return false;
   const leftFirst = left.authors[0];
