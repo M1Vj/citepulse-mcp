@@ -282,12 +282,42 @@ export function mergePapers(first: Paper, fallback: Paper): Paper {
   };
 }
 
+// Collect shared-identifier evidence up front without choosing a canonical record.
+function identifierPeers(papers: Paper[]): Map<Paper, Paper[]> {
+  const components: Paper[][] = [];
+  for (const paper of papers) {
+    const matches = components.flatMap((members, index) =>
+      members.some((member) => hasSameIdentifier(member, paper)) ? [index] : []);
+    const first = matches[0];
+    if (first === undefined) {
+      components.push([paper]);
+      continue;
+    }
+    const component = components[first]!;
+    component.push(paper);
+    for (const index of matches.slice(1).reverse()) {
+      component.push(...components[index]!);
+      components.splice(index, 1);
+    }
+  }
+  return new Map(components.flatMap((component) =>
+    component.map((member) => [member, component] as const)));
+}
+
+function compatibleFallbackLanguage(members: Paper[], paper: Paper, peers: Map<Paper, Paper[]>): boolean {
+  const left = new Set(members.flatMap((member) => peers.get(member) ?? [member]));
+  const right = peers.get(paper) ?? [paper];
+  return [...left].every((a) => right.every((b) =>
+    !a.title.trim() || !b.title.trim() || compatibleTitleLanguageSymbols(a.title, b.title)));
+}
+
 export function deduplicate(papers: Paper[]): Paper[] {
+  const peers = identifierPeers(papers);
   const groups: { members: Paper[]; canonical: Paper }[] = [];
   for (const paper of papers) {
     const sharedIds = groups.map((group, index) => group.members.some((member) => hasSameIdentifier(member, paper)) ? index : -1)
       .filter((index) => index >= 0);
-    const sharedTitles = sharedIds.length ? [] : groups.map((group, index) => samePaper(group.canonical, paper) ? index : -1)
+    const sharedTitles = sharedIds.length ? [] : groups.map((group, index) => samePaper(group.canonical, paper) && compatibleFallbackLanguage(group.members, paper, peers) ? index : -1)
       .filter((index) => index >= 0);
     const index = sharedIds[0] ?? (sharedTitles.length === 1 ? sharedTitles[0] : undefined);
     if (index === undefined) {

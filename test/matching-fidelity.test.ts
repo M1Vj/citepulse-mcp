@@ -137,3 +137,48 @@ test("title guard preserves shared identifier and distinct identifier grouping",
   expect(deduplicate([work("C++ research", DOI), work("C# research", DOI)]).length).toBe(1);
   expect(deduplicate([work("C++ research", DOI), work("C++ research", "10.1234/other-language")]).length).toBe(2);
 });
+
+function permutations<T>(records: T[]): T[][] {
+  if (!records.length) return [[]];
+  return records.flatMap((record, index) =>
+    permutations(records.filter((_, at) => at !== index)).map(rest => [record, ...rest]));
+}
+
+test("conflicting language titles behind the same DOI block weak fallback in every input order", () => {
+  const first = work("C++ research", DOI);
+  const second = work("C# research", DOI);
+  const unlinked: Paper = { ...work("C# research"), publisher: "unlinked synthetic record" };
+  for (const order of permutations([first, second, unlinked])) {
+    const groups = deduplicate(order);
+    expect(groups.length).toBe(2);
+    expect(groups.filter(group => group.doi === DOI).length).toBe(1);
+    expect(groups.find(group => group.doi === DOI)?.publisher).not.toBe("unlinked synthetic record");
+    expect(groups.some(group => !group.doi && group.publisher === "unlinked synthetic record")).toBe(true);
+  }
+});
+
+test("a transitive DOI and OpenAlex bridge cannot hide incompatible language evidence", () => {
+  const first = work("C++ research", DOI);
+  const second: Paper = { ...work("C# research"), openAlexId: "W987654" };
+  const bridge: Paper = { ...work("C++ research", DOI), openAlexId: "W987654" };
+  const unlinked: Paper = { ...work("C# research"), publisher: "unlinked synthetic record" };
+  for (const order of permutations([first, second, bridge, unlinked])) {
+    const groups = deduplicate(order);
+    expect(groups.length).toBe(2);
+    expect(groups.filter(group => group.doi === DOI && group.openAlexId === "W987654").length).toBe(1);
+    expect(groups.find(group => group.doi === DOI)?.publisher).not.toBe("unlinked synthetic record");
+    expect(groups.some(group => !group.doi && !group.openAlexId && group.publisher === "unlinked synthetic record")).toBe(true);
+  }
+});
+
+test("compatible and title-missing shared-identifier peers still allow ordinary fallback", () => {
+  const first = work("C++based research", DOI);
+  const second = work("C++-based research", DOI);
+  const blank = work("", DOI);
+  const unlinked = work("C++-based research");
+  for (const order of permutations([first, second, unlinked])) {
+    expect(deduplicate(order).length).toBe(1);
+  }
+  expect(deduplicate([first, blank, unlinked]).length).toBe(1);
+  expect(deduplicate([work("C++ research", DOI), work("C# research", DOI)]).length).toBe(1);
+});

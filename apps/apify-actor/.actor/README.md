@@ -143,7 +143,7 @@ Invalid inputs and runtime failures are never charged. The event is charged only
 Not by itself. It means none of the indexes returned a match. Check the reference by hand before calling it fabricated. `proof_of_fabrication_or_intent` appears under `not_tested` on reference audits for this reason.
 
 **How are title-only citations matched?**
-Normalized token and adjacent-token overlap, checked against the first eight results from each registry. A conservative guard distinguishes ordered C, C++, C#, F and F# language tokens; it does not interpret scientific notation in general. When the top two candidates score too close together, CitePulse returns `ambiguous` rather than guess.
+Normalized token and adjacent-token overlap, checked against the first eight results from each registry. When either title contains C++, C# or F#, a conservative guard also compares ordered tokens within the corresponding language families, including bare C or F. It does not interpret scientific notation in general. Shared identifiers take precedence; title-based fallback grouping checks conflicting language evidence from all known shared-identifier peers. When the top two candidates score too close together, CitePulse returns `ambiguous` rather than guess.
 
 **Does it check what a paper says?**
 No. It verifies bibliographic metadata and retraction status. Claim grounding against full text is listed under `not_tested`.
