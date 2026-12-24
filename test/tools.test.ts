@@ -234,6 +234,9 @@ test("audit flags mismatches and retractions with a single ordered receipt", asy
 test.each<[ToolName, unknown]>([
   ["verify_doi_and_citation", { doi: "https://127.0.0.1/private" }],
   ["verify_doi_and_citation", { doi: "https://doi.org/10.1234/a/%2e%2e/paper" }],
+  ["verify_doi_and_citation", { doi: "https://doi.org/10.99999/%2E," }],
+  ["verify_doi_and_citation", { doi: "https://doi.org/10.99999/a/%2E," }],
+  ["verify_doi_and_citation", { doi: "https://doi.org/10.99999/demo%2G" }],
   ["verify_doi_and_citation", { doi: DOI, authors: [] }],
   ["verify_doi_and_citation", { year: 2024 }],
   ["search_papers_structured", { query: "test", limit: 26 }],
@@ -413,4 +416,23 @@ test.each<[number,boolean]>([[3,false],[0,true]])("matches a retraction notice o
       : base(url, init));
   const receipt = await runTool("verify_doi_and_citation", { doi: id }, { fetchImpl });
   expect(receipt.result).toMatchObject({ verdict: retracted ? "retracted" : "verified", canonical: { doi: id }, retraction_evidence: { crossref_retraction_notice: retracted } });
+});
+
+test("decodes a resolver URL once and retains literal suffix escapes through all registries", async () => {
+  const id = "10.99999/demo%2e", wire = "10.99999/demo%252e", input = "https://doi.org/10.99999/demo%252E";
+  const calls: URL[] = [];
+  const fetchImpl = fixtures(url => {
+    if (url.hostname === "api.crossref.org" && url.pathname === "/works/" + wire) return Response.json({ message: { ...crossref, DOI: id } });
+    if (url.hostname === "api.datacite.org" && url.pathname === "/dois/" + wire) return Response.json({ data: { ...datacite, id, attributes: { ...datacite.attributes, doi: id } } });
+    if (url.hostname === "api.openalex.org" && url.pathname === "/works/doi:" + wire) return Response.json({ ...openalex, doi: input });
+  }, calls);
+  const receipt = await runTool("verify_doi_and_citation", { doi: input }, { fetchImpl });
+  if (receipt.tool !== "verify_doi_and_citation") throw new Error("Wrong receipt tool");
+  expect(receipt.result).toMatchObject({ verdict: "verified", canonical: { doi: id }, source_results: [{ matched_doi: true }, { matched_doi: true }, { matched_doi: true }] });
+  const paths = calls.filter(u => u.pathname.startsWith("/works/") || u.pathname.startsWith("/dois/")).map(u => u.hostname + u.pathname).sort();
+  expect(paths).toEqual(["api.crossref.org/works/" + wire, "api.datacite.org/dois/" + wire, "api.openalex.org/works/doi:" + wire].sort());
+  const locator = receipt.result.canonical!.apa!.split(" ").at(-1)!;
+  expect(locator).toBe("https://doi.org/" + wire);
+  const roundTrip = await runTool("verify_doi_and_citation", { doi: locator }, { fetchImpl });
+  expect(roundTrip.result).toMatchObject({ verdict: "verified", canonical: { doi: id } });
 });
