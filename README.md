@@ -30,11 +30,16 @@ For a local MCP client, set the command to `bun` and pass the absolute path to `
 Legacy BibTeX citation keys are convenience labels, not persistent work IDs. Distinct works can share one key. Do not silently rename citations in an existing bibliography. For a **new** bibliography assembled from saved v1 receipts, explicitly select records for the local `stable-v1` export:
 
 ```sh
-jq -s '{receipts: ., select: [{receipt: 0, path: "/result/canonical"}]}' saved-receipt.json | bun run cli bibtex-export - > export.json
-jq -r '.bibtex' export.json > bibliography.bib
+(
+  set -o pipefail
+  output_dir=$(mktemp -d ./citepulse-export.XXXXXX) &&
+  jq -s '{receipts: ., select: [{receipt: 0, path: "/result/canonical"}]}' saved-receipt.json | bun run cli bibtex-export - > "$output_dir/export.json" &&
+  jq -er '.bibtex' "$output_dir/export.json" > "$output_dir/bibliography.bib" &&
+  printf 'Export completed in %s\n' "$output_dir"
+)
 ```
 
-The local command accepts JSON on stdin only, checks selected receipt digests, and prints the separate BibTeX corpus and legacy-to-stable-key mappings. A matching digest checks parsed receipt consistency, not origin, citation accuracy or freshness. All records must be explicitly selected: use `/result/canonical` for verification, `/result/references/0/canonical` for an audit row, `/result/papers/0` for search, or `/result/work`, `/result/referenced_works/0`, `/result/citing_works/0` for a found citation graph. Indices are zero-based. Input is bounded to 2 MiB. No provider calls, receipt mutations, new API fields or automatic migration.
+This example creates a fresh output directory and writes the bibliography only after the exporter succeeds, preserving any previous export files. The local command accepts JSON on stdin only, checks selected receipt digests, and prints the separate BibTeX corpus and legacy-to-stable-key mappings. A matching digest checks parsed receipt consistency, not origin, citation accuracy or freshness. All records must be explicitly selected: use `/result/canonical` for verification, `/result/references/0/canonical` for an audit row, `/result/papers/0` for search, or `/result/work`, `/result/referenced_works/0`, `/result/citing_works/0` for a found citation graph. Indices are zero-based. Input is bounded to 2 MiB. No provider calls, receipt mutations, new API fields or automatic migration.
 
 The versioned keys use exact indexed identifier namespaces when available, falling back to the issued bibliography metadata; metadata corrections or stronger identifiers can change a fallback key. Repeated identical entries share one key; conflicting content for an identity is rejected before output, rather than silently overwritten. Review the mappings, evidence and retraction warnings, and update in-text keys together only if you choose to migrate a bibliography. Exports preserve the issued entry fields; they are not a general-purpose BibTeX parser or a TeX sanitization tool. Unsupported generated entry shapes are rejected; incomplete metadata remains incomplete. Do not compile untrusted bibliography text.
 

@@ -45,6 +45,13 @@ function assessed(result: Obj, limitations: unknown) {
   const is_retracted = result.is_retracted;
   if (is_retracted !== null && typeof is_retracted !== "boolean") return fail("Malformed retraction evidence.");
   if ((verdict === "retracted") !== (is_retracted === true)) return fail("Inconsistent retraction evidence.");
+  const retraction = obj(result.retraction_evidence);
+  const indexed = retraction.indexed_flag, notice = retraction.crossref_retraction_notice;
+  if ((indexed !== null && typeof indexed !== "boolean") || (notice !== null && typeof notice !== "boolean")) {
+    return fail("Malformed retraction evidence.");
+  }
+  const expectedRetraction = indexed === true || notice === true ? true : indexed ?? notice;
+  if (expectedRetraction !== is_retracted) return fail("Inconsistent retraction evidence.");
   return { status, verdict, is_retracted, not_tested: strings(limitations) };
 }
 function selected(receipt: Obj, path: string) {
@@ -109,7 +116,7 @@ function balanced(value: string): boolean {
 }
 function extract(record: Obj) {
   if (typeof record.title !== "string" || !record.title.trim() ||
-      (record.year !== null && (typeof record.year !== "number" || !Number.isSafeInteger(record.year))) ||
+      (record.year !== null && (typeof record.year !== "number" || !Number.isSafeInteger(record.year) || record.year < 1 || record.year > 9999)) ||
       (record.venue !== null && typeof record.venue !== "string")) return fail("Malformed indexed bibliography metadata.");
   const authors = strings(record.authors);
   if (typeof record.bibtex !== "string") return fail("Selected record has no BibTeX.");
@@ -129,6 +136,11 @@ function extract(record: Obj) {
     if (value !== null && (typeof value !== "string" || !value.trim())) return fail("Malformed indexed identifier.");
   }
   // A valid digest is not evidence that the indexed identifier matches the issued entry.
+  if (typeof record.doi === "string" && (record.doi.length > 512 ||
+      !/^10\.\d{4,}(?:\.\d+)*\/[^\s\p{Cc}\p{Cs}\\]+$/u.test(record.doi) ||
+      record.doi.split("/").some((segment) => segment === "." || segment === ".."))) return fail("Malformed issued DOI.");
+  if (typeof record.arxiv_id === "string" && !/^(?:\d{4}\.\d{4,5}|[a-z][a-z.-]*\/\d{7})$/.test(record.arxiv_id)) return fail("Malformed issued arXiv identifier.");
+  if (typeof record.openalex_id === "string" && !/^W[1-9]\d{0,19}$/.test(record.openalex_id)) return fail("Malformed issued OpenAlex identifier.");
   const expectedDoi = typeof record.doi === "string" ? record.doi.replace(/[{}]/g, (brace) => brace === "{" ? "\\textbraceleft{}" : "\\textbraceright{}") : undefined;
   const expectedArxiv = typeof record.arxiv_id === "string" ? record.arxiv_id : undefined;
   if (fields.get("doi") !== expectedDoi || fields.get("eprint") !== expectedArxiv ||

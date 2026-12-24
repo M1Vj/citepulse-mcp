@@ -210,3 +210,38 @@ test("nonfinite malformed JSON-derived data is an invalid receipt", async () => 
   const r = await verifyReceipt(work("Fictional A", "Alpha", "10.99999/fixture"));
   await expect(one({...r, result:{...r.result, extra:Infinity}})).rejects.toThrow();
 });
+
+test("rehashed contradictory retraction evidence is rejected for verification and audit", async () => {
+  const paper=work("Fictional A","Alpha","10.99999/retraction");
+  const bad={...verification(paper,"verified","complete",false),retraction_evidence:{indexed_flag:true,crossref_retraction_notice:false}};
+  const r=await makeReceipt({tool:"verify_doi_and_citation",input:{doi:paper.doi},sources:["crossref"],result:bad,not_tested:[]});
+  await expect(one(r)).rejects.toThrow();
+  const audit=await makeReceipt({tool:"check_reference_list",input:{references:[{doi:paper.doi}]},sources:["crossref"],result:{status:"complete",references:[{index:0,...bad,not_tested:[]}]},not_tested:[]});
+  await expect(one(audit,"/result/references/0/canonical")).rejects.toThrow();
+  for (const [indexed_flag,crossref_retraction_notice,is_retracted] of [[null,null,null],[false,null,false],[null,false,false],[true,false,true],[false,true,true]] as const) {
+    const result={...verification(paper,is_retracted===true?"retracted":"verified","complete",is_retracted),retraction_evidence:{indexed_flag,crossref_retraction_notice}};
+    const receipt=await makeReceipt({tool:"verify_doi_and_citation",input:{doi:paper.doi},sources:["crossref"],result,not_tested:[]});
+    expect((await one(receipt)).mappings[0]!.evidence.is_retracted).toBe(is_retracted);
+  }
+  const malformed=await makeReceipt({tool:"verify_doi_and_citation",input:{doi:paper.doi},sources:["crossref"],result:{...verification(paper),retraction_evidence:{indexed_flag:"false",crossref_retraction_notice:null}},not_tested:[]});
+  await expect(one(malformed)).rejects.toThrow();
+});
+test("year matches issued renderer and falls within the indexed contract", async () => {
+  for(const year of [0,-1,10000])await expect(one(await verifyReceipt(work("Fictional A","Alpha","10.99999/year",{year})))).rejects.toThrow();
+  for(const year of [undefined,1,9999])expect((await one(await verifyReceipt(work("Fictional A","Alpha","10.99999/year",{year})))).mappings).toHaveLength(1);
+});
+test("malformed issued identifier namespaces are refused without renormalizing valid exact identifiers", async () => {
+  for(const doi of ["https://doi.org/10.99999/example","10.99999/../example","10.99999/invalid space","not-a-doi","10.99999/"+ "a".repeat(512)]) {
+    await expect(one(await verifyReceipt(work("Fictional A","Alpha",doi)))).rejects.toThrow();
+  }
+  for(const arxivId of ["arxiv:2401.12345","2401.12345v2","not-an-arxiv"]) {
+    await expect(one(await verifyReceipt(work("Fictional A","Alpha",undefined,{arxivId})))).rejects.toThrow();
+  }
+  for(const openAlexId of ["https://openalex.org/W123456","W0","w123456","not-an-oa"]) {
+    await expect(one(await verifyReceipt(work("Fictional A","Alpha",undefined,{openAlexId})))).rejects.toThrow();
+  }
+  const punctuation=work("Fictional suffix","Alpha","10.99999/exact.");
+  const stable=await one(await verifyReceipt(punctuation));expect(stable.bibtex).toContain("doi = {10.99999/exact.}");
+  const other=await one(await verifyReceipt(work("Fictional suffix","Alpha","10.99999/exact")));
+  expect(stable.mappings[0]!.stable_key).not.toBe(other.mappings[0]!.stable_key);
+});
