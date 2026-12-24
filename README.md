@@ -25,6 +25,19 @@ bun run worker:dev --var CITEPULSE_PAYMENT_MODE:disabled
 
 For a local MCP client, set the command to `bun` and pass the absolute path to `apps/cli/src/cli.ts` followed by `mcp-stdio`. The root Dockerfile packages the same stdio server. The CLI also accepts JSON on standard input when the argument is `-`.
 
+### Export selected saved receipts locally
+
+Legacy BibTeX citation keys are convenience labels, not persistent work IDs. Distinct works can share one key. Do not silently rename citations in an existing bibliography. For a **new** bibliography assembled from saved v1 receipts, explicitly select records for the local `stable-v1` export:
+
+```sh
+jq -s '{receipts: ., select: [{receipt: 0, path: "/result/canonical"}]}' saved-receipt.json | bun run cli bibtex-export - > export.json
+jq -r '.bibtex' export.json > bibliography.bib
+```
+
+The local command accepts JSON on stdin only, checks selected receipt digests, and prints the separate BibTeX corpus and legacy-to-stable-key mappings. A matching digest checks parsed receipt consistency, not origin, citation accuracy or freshness. All records must be explicitly selected: use `/result/canonical` for verification, `/result/references/0/canonical` for an audit row, `/result/papers/0` for search, or `/result/work`, `/result/referenced_works/0`, `/result/citing_works/0` for a found citation graph. Indices are zero-based. Input is bounded to 2 MiB. No provider calls, receipt mutations, new API fields or automatic migration.
+
+The versioned keys use exact indexed identifier namespaces when available, falling back to the issued bibliography metadata; metadata corrections or stronger identifiers can change a fallback key. Repeated identical entries share one key; conflicting content for an identity is rejected before output, rather than silently overwritten. Review the mappings, evidence and retraction warnings, and update in-text keys together only if you choose to migrate a bibliography. Exports preserve the issued entry fields; they are not a general-purpose BibTeX parser or a TeX sanitization tool. Unsupported generated entry shapes are rejected; incomplete metadata remains incomplete. Do not compile untrusted bibliography text.
+
 ```sh
 curl -sS http://localhost:8787/v1/check_reference_list \
   -H 'Content-Type: application/json' \
