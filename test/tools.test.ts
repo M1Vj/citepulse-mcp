@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { canonicalJson, runTool, USER_AGENT, type ToolName } from "../packages/core/src/index.ts";
 import { Upstream } from "../packages/core/src/upstream.ts";
+import { runSingleActorMode } from "../apps/apify-actor/src/main.ts";
+import { openAlexDoiBatch } from "../packages/core/src/sources.ts";
 import { arxivEntry, arxivFeed, crossref, datacite, DOI, fixtures, openalex, TITLE, WORK_ID } from "./fixtures.ts";
 
 test("canonical receipt is stable across equivalent DOI inputs and fixed metadata", async () => {
@@ -360,6 +362,104 @@ function punctFixtures(calls: URL[] = []) {
     return undefined;
   }, calls);
 }
+
+const ESCAPED_DOT = "https://doi.org/10.99999/demo%2E";
+const LITERAL_ESCAPE = "10.99999/demo%2e";
+const LITERAL_WIRE = "10.99999/demo%252e";
+const LITERAL_INPUT = "https://doi.org/10.99999/demo%252E";
+const ACTOR_CASES = [
+  { label: "original four identities", inputs: [PUNCT_IDS[1]!, PUNCT_IDS[2]!, PUNCT_IDS[0]!, PUNCT_IDS[3]!, ESCAPED_DOT], ids: [PUNCT_IDS[1]!, PUNCT_IDS[2]!, PUNCT_IDS[0]!, PUNCT_IDS[3]!, PUNCT_IDS[0]!], batchIds: [PUNCT_IDS[1]!, PUNCT_IDS[0]!, PUNCT_IDS[3]!] },
+  { label: "literal escaped fourth", inputs: [PUNCT_IDS[1]!, PUNCT_IDS[2]!, PUNCT_IDS[0]!, LITERAL_INPUT, ESCAPED_DOT], ids: [PUNCT_IDS[1]!, PUNCT_IDS[2]!, PUNCT_IDS[0]!, LITERAL_ESCAPE, PUNCT_IDS[0]!], batchIds: [PUNCT_IDS[1]!, PUNCT_IDS[0]!, LITERAL_ESCAPE] },
+];
+const actorWire = (id: string) => id === LITERAL_ESCAPE ? LITERAL_WIRE : PUNCT_WIRE[PUNCT_IDS.indexOf(id)]!;
+const actorPaper = (id: string) => id === LITERAL_ESCAPE ? { ...openalex, id: "https://openalex.org/W90005", doi: "https://doi.org/" + LITERAL_WIRE } : punctPaper(id);
+function actorPunctFixtures(calls: URL[] = []) {
+  const base = punctFixtures();
+  return fixtures((url, init) => {
+    const host = url.hostname;
+    const filter = url.searchParams.get("filter");
+    if (host === "api.openalex.org" && url.pathname === "/works" && filter?.startsWith("doi:")) {
+      const requested = filter.slice(4).split("|");
+      const rows = [...PUNCT_IDS, LITERAL_ESCAPE].filter(id => requested.includes(id)).map(actorPaper);
+      rows.push(actorPaper(PUNCT_IDS[2]!)); // unsolicited comma record, never a batch key
+      return Response.json({ results: rows });
+    }
+    if (host === "api.crossref.org" && url.pathname === "/works/" + LITERAL_WIRE) return Response.json({ message: { ...crossref, DOI: LITERAL_ESCAPE } });
+    if (host === "api.datacite.org" && url.pathname === "/dois/" + LITERAL_WIRE) return Response.json({ data: { ...datacite, id: LITERAL_ESCAPE, attributes: { ...datacite.attributes, doi: LITERAL_ESCAPE } } });
+    if (host === "api.openalex.org" && url.pathname === "/works/doi:" + LITERAL_WIRE) return Response.json(actorPaper(LITERAL_ESCAPE));
+    return base(url, init);
+  }, calls);
+}
+async function pushedPunctActorReceipt(tool: "verify_doi_and_citation" | "check_reference_list", args: object, calls: URL[]) {
+  const actions: string[] = [];
+  const charges: { eventName: string; count: number }[] = [];
+  const pushed: Awaited<ReturnType<typeof runSingleActorMode>>[] = [];
+  const fixture = actorPunctFixtures(calls);
+  const receipt = await runSingleActorMode({ input: { tool, arguments: args },
+    fetchImpl: async (url, init) => { actions.push("fetch"); return fixture(url, init); },
+    charge: async ({ eventName, count }) => { actions.push("charge"); charges.push({ eventName, count }); return { chargedCount: 1 }; },
+    pushData: async (item) => { actions.push("push"); pushed.push(item); },
+  });
+  expect(actions.length).toBeGreaterThan(2);
+  expect(actions.slice(0, -2).every(a => a === "fetch")).toBe(true);
+  expect(actions.slice(-2)).toEqual(["charge", "push"]);
+  expect(charges).toEqual([{ eventName: tool === "verify_doi_and_citation" ? "citation-verify" : "reference-list-audit", count: 1 }]);
+  expect(pushed).toEqual([receipt]);
+  expect(pushed[0]).toBe(receipt);
+  return receipt;
+}
+const lookupPaths = (wire: string) => ["api.crossref.org/works/" + wire, "api.openalex.org/works/doi:" + wire, "api.datacite.org/dois/" + wire].sort();
+
+test("single Actor pushes exact DOI identities and escaped repeat", async () => {
+  const singles = new Map<string, string>(ACTOR_CASES.flatMap(({ inputs, ids }) => inputs.map((input, i) => [input, ids[i]!] as const)));
+  expect(singles.size).toBe(6);
+  for (const [input, id] of singles) {
+    const calls: URL[] = [];
+    const r = await pushedPunctActorReceipt("verify_doi_and_citation", { doi: input }, calls);
+    if (r.tool !== "verify_doi_and_citation") throw new Error("Wrong receipt tool");
+    expect(r.input.doi).toBe(id);
+    expect(r.result).toMatchObject({ status: "complete", verdict: "verified", canonical: { doi: id }, source_results: [{ matched_doi: true }, { matched_doi: true }, { matched_doi: true }] });
+    const paths = calls.filter(u => u.pathname.startsWith("/works/") || u.pathname.startsWith("/dois/")).map(u => u.hostname + u.pathname).sort();
+    expect(paths).toEqual(lookupPaths(actorWire(id)));
+  }
+});
+
+for (const { label, inputs, ids, batchIds } of ACTOR_CASES) {
+  test("list Actor pushes ordered distinct identities: " + label, async () => {
+    const calls: URL[] = [];
+    const r = await pushedPunctActorReceipt("check_reference_list", { references: inputs.map(doi => ({ doi })) }, calls);
+    if (r.tool !== "check_reference_list") throw new Error("Wrong receipt tool");
+    expect(r.input.references.map(ref => ref.doi)).toEqual(ids);
+    expect(r.result.status).toBe("complete");
+    expect(r.result.total).toBe(5);
+    expect(r.result.summary).toEqual({ verified: 5, mismatch: 0, not_found: 0, retracted: 0, ambiguous: 0, unavailable: 0 });
+    expect(r.result.references.map(row => row.index)).toEqual([0, 1, 2, 3, 4]);
+    expect(r.result.references.map(row => [row.claim.doi, row.canonical?.doi, row.verdict])).toEqual(ids.map(id => [id, id, "verified"]));
+    expect(new Set(r.result.references.map(row => row.canonical?.doi)).size).toBe(4);
+    expect(r.result.references.every(row => row.source_results.some(s => s.source === "openalex" && s.matched_doi === true))).toBe(true);
+    expect(calls.filter(u => u.hostname === "api.openalex.org" && u.pathname === "/works").map(u => u.searchParams.get("filter"))).toEqual(["doi:" + batchIds.join("|")]);
+    expect(calls.map(u => u.hostname + u.pathname).sort()).toEqual(["api.openalex.org/works", ...lookupPaths(PUNCT_WIRE[2]!)].sort());
+    const map = await openAlexDoiBatch(new Upstream({ fetchImpl: actorPunctFixtures() }, AbortSignal.timeout(5000), Date.now() + 5000), batchIds);
+    expect([...map.keys()].sort()).toEqual([...batchIds].sort());
+    for (const id of batchIds) expect(map.get(id)?.doi).toBe(id);
+    expect(map.has(PUNCT_IDS[2]!)).toBe(false);
+  });
+}
+
+test.each<[number,number]>([[0,3],[3,0]])("Actor never charges or pushes a wrong-suffix DOI from all registries", async (requestIndex, returnedIndex) => {
+  const id = PUNCT_IDS[requestIndex]!, path = PUNCT_WIRE[requestIndex]!, wrong = PUNCT_IDS[returnedIndex]!;
+  const calls: URL[] = [], actions: string[] = [];
+  const fetchImpl = fixtures(url => {
+    if (url.hostname === "api.crossref.org" && url.pathname === "/works/" + path) return Response.json({ message: { ...crossref, DOI: wrong } });
+    if (url.hostname === "api.datacite.org" && url.pathname === "/dois/" + path) return Response.json({ data: { ...datacite, id: wrong, attributes: { ...datacite.attributes, doi: wrong } } });
+    if (url.hostname === "api.openalex.org" && url.pathname === "/works/doi:" + path) return Response.json(punctPaper(wrong));
+  }, calls);
+  await expect(runSingleActorMode({ input: { tool: "verify_doi_and_citation", arguments: { doi: id } }, fetchImpl,
+    charge: async () => { actions.push("charge"); return { chargedCount: 1 }; }, pushData: async () => { actions.push("push"); },
+  })).rejects.toMatchObject({ status: 502, code: "UPSTREAM_UNAVAILABLE" });
+  expect(actions).toEqual([]);
+  expect(calls.map(u => u.hostname + u.pathname).sort()).toEqual(lookupPaths(path));
+});
 
 test("preserves structured and escaped DOI suffix punctuation in exact registry lookups", async () => {
   for (const [input, id] of [
