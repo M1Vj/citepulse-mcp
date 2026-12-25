@@ -1,10 +1,15 @@
 import { expect, test } from "bun:test";
+import { access, constants } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { makeReceipt } from "../packages/core/src/receipt.ts";
 import { publicPaper } from "../packages/core/src/paper.ts";
 import { TOOL_NAMES } from "../packages/core/src/index.ts";
 
 const entry = fileURLToPath(new URL("../apps/cli/src/cli.ts", import.meta.url));
+test("CLI bin entry remains executable", async () => {
+  await access(entry, constants.X_OK);
+});
+
 const preload = fileURLToPath(new URL("./fixtures/block-cli-fetch.ts", import.meta.url));
 async function childRun(args: string[], input = "") {
   const child = Bun.spawn([process.execPath, "--preload", preload, ...args], {
