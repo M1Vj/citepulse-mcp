@@ -188,6 +188,19 @@ test("valid digest cannot disguise a different DOI, arXiv identifier or issued y
   expect((await one(await verifyReceipt(braces))).bibtex).toContain("doi = {10.99999/abc\\textbraceleft{}def\\textbraceright{}}");
 });
 
+test("stable-v1 keys stay compatible across exporter revisions", async () => {
+  const vectors = [
+    [{ doi: "10.99999/frozen" }, "cpv1_454e0c0c292f076f98589f7e0f5b412d2c6d5eade70a3d65d21c04e19ab9f8a2"],
+    [{ arxivId: "2401.12345" }, "cpv1_d2965b1f14c48d63f47a8b31840bb57e07868401789e127ac85316abc744f66b"],
+    [{ openAlexId: "W123456" }, "cpv1_d9036873bae86821532d8a69ddd55c10b2560c50b0c58cb5f327f3b80015ff59"],
+    [{}, "cpv1_c58e2639ab18d7db7376dde8dc48ec01c7f06695e5a0ce4e74977505b56be994"],
+  ] as const;
+  for (const [ids, key] of vectors) {
+    const receipt = await verifyReceipt(work("Frozen vector", "Alpha", undefined, ids));
+    expect((await one(receipt)).mappings[0]!.stable_key).toBe(key);
+  }
+});
+
 test("exact identifier namespaces and priority determine stable keys", async () => {
   const a = work("Fictional arxiv record", "Alpha", undefined, { kind: "preprint", arxivId: "2401.12345" });
   const o = work("Fictional OA record", "Alpha", undefined, { openAlexId: "W123456" });

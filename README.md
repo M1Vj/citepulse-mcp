@@ -29,7 +29,9 @@ For a local MCP client, set the command to `bun` and pass the absolute path to `
 
 Legacy BibTeX citation keys are convenience labels, not persistent work IDs. Distinct works can share one key. Do not silently rename citations in an existing bibliography. For a **new** bibliography assembled from saved v1 receipts, explicitly select records for the local `stable-v1` export:
 
-```sh
+Run this example in Bash with `jq` installed.
+
+```bash
 (
   set -o pipefail
   output_dir=$(mktemp -d ./citepulse-export.XXXXXX) &&
