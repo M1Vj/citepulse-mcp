@@ -70,6 +70,15 @@ function familyFixtures(families: string[], retracted = false, partial = false) 
     return undefined;
   });
 }
+test("standalone compound families match before given-name parsing", async () => {
+  for (const family of ["de la Cruz", "van der Meer", "García Márquez"]) {
+    const receipt = await runTool("verify_doi_and_citation", { doi: DOI, authors: [family] }, { fetchImpl: familyFixtures([family]) });
+    expect(receipt.result).toMatchObject({ verdict: "verified", metrics: { author_surname_overlap: 1 }, field_status: { authors: "match" } });
+    expect(receipt.not_tested).toContain(authorIdentity);
+    expect(receipt.not_tested).not.toContain(abbreviation);
+  }
+});
+
 test("exact compound surname checks do not treat distinct known families as abbreviated matches", async () => {
   const fetchImpl = familyFixtures(["García Márquez"]);
   for (const [author, verdict, overlap, field] of [
