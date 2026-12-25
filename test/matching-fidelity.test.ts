@@ -79,6 +79,11 @@ test("standalone compound families match before given-name parsing", async () =>
   }
 });
 
+test("explicit family and given name do not become one compound surname", async () => {
+  const receipt = await runTool("verify_doi_and_citation", { doi: DOI, authors: ["Lee, Kim"] }, { fetchImpl: familyFixtures(["Lee-Kim"]) });
+  expect(receipt.result).toMatchObject({ verdict: "mismatch", metrics: { author_surname_overlap: 0 }, field_status: { authors: "mismatch" } });
+});
+
 test("exact compound surname checks do not treat distinct known families as abbreviated matches", async () => {
   const fetchImpl = familyFixtures(["García Márquez"]);
   for (const [author, verdict, overlap, field] of [

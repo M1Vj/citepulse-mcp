@@ -110,7 +110,7 @@ export function surnameEvidence(claimed: string[], indexed: Person[]): { overlap
   for (const name of claimed) {
     const normalized = normalizeTitle(name);
     if (organizationNames.has(normalized)) claimedOrganizations.add(normalized);
-    else if (indexedFamilies.has(normalized)) claimedFamilies.add(normalized);
+    else if (!name.includes(",") && indexedFamilies.has(normalized)) claimedFamilies.add(normalized);
     else {
       const family = surname(person(name));
       if (family) claimedFamilies.add(family);
