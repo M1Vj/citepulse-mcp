@@ -104,7 +104,7 @@ A `verify_doi_and_citation` receipt, trimmed for length:
 ```
 
 - `result.status` is `complete`, or `partial` when one source failed and the answer rests on the rest. `not_tested` names whatever was skipped.
-- `metrics` (omitted above) carries the title similarity score, author surname overlap and `year_delta`, which is the indexed year minus the claimed year.
+- `metrics` (omitted above) carries the title similarity score, author surname overlap and `year_delta` (indexed year minus claimed year). Exact normalized family or organization names take precedence; a unique abbreviated-family match can still count as overlap, not proof of author identity. See `not_tested` markers `author_identity_disambiguation` and, when present, `full_family_name_agreement_for_abbreviated_author_match`.
 - `check_reference_list` adds a `summary` count per verdict and a `flags` array per reference, such as `year_mismatch`, `author_mismatch` or `retracted_reference`.
 - `receipt_sha256` is the SHA-256 of the receipt as canonical JSON (keys sorted, no whitespace) without that field. It binds the receipt contents. Index data itself can change between requests.
 
@@ -143,7 +143,7 @@ Invalid inputs and runtime failures are never charged. The event is charged only
 Not by itself. It means none of the indexes returned a match. Check the reference by hand before calling it fabricated. `proof_of_fabrication_or_intent` appears under `not_tested` on reference audits for this reason.
 
 **How are title-only citations matched?**
-Normalized token and adjacent-token overlap, checked against the first eight results from each registry. When the top two candidates score too close together, CitePulse returns `ambiguous` rather than guess.
+Normalized token and adjacent-token overlap, checked against the first eight results from each registry. When either title contains C++, C#, F# or .NET, a conservative guard also compares ordered tokens within the corresponding language families, including bare C, F or NET. The markers can sit directly beside non-Latin scripts, as in 中文C++研究. It does not interpret scientific notation in general. Shared identifiers take precedence; title-based fallback grouping checks conflicting language evidence from all known shared-identifier peers. When the top two candidates score too close together, CitePulse returns `ambiguous` rather than guess.
 
 **Does it check what a paper says?**
 No. It verifies bibliographic metadata and retraction status. Claim grounding against full text is listed under `not_tested`.

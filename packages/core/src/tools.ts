@@ -1,6 +1,6 @@
 import { InvalidInputError, OperationalFetchError } from "./errors.ts";
 import { claimInput, claimSchema, graphInput, graphSchema, referencesInput, referencesSchema, searchInput, searchSchema, type Claim } from "./input.ts";
-import { compareText, deduplicate, mergePapers, publicPaper, surnameOverlap, titleSimilarity, type Paper } from "./paper.ts";
+import { compareText, deduplicate, mergePapers, normalizedTextSimilarity, publicPaper, surnameEvidence, surnameOverlap, titleSimilarity, type Paper } from "./paper.ts";
 import {
   arxivSearch, crossrefFind, crossrefRetraction, crossrefSearch, dataCiteFind, dataCiteSearch, openAlexDoiBatch, openAlexFind, openAlexList,
   type CitationYear,
@@ -52,7 +52,7 @@ function metrics(claim: Claim, paper?: Paper): Metrics {
     title_similarity: claim.title && paper?.title ? titleSimilarity(claim.title, paper.title) : null,
     author_surname_overlap: claim.authors && paper?.authors.length ? surnameOverlap(claim.authors, paper.authors) : null,
     year_delta: claim.year !== undefined && paper?.year !== undefined ? paper.year - claim.year : null,
-    venue_similarity: claim.venue && paper?.venue ? titleSimilarity(claim.venue, paper.venue) : null,
+    venue_similarity: claim.venue && paper?.venue ? normalizedTextSimilarity(claim.venue, paper.venue) : null,
   };
 }
 
@@ -129,6 +129,12 @@ function verification(claim: Claim, records: RegistryRecords, selection: { match
 
   const not_tested = [...VERIFY_LIMITATIONS];
   not_tested.push(...failures);
+  if (claim.authors) {
+    not_tested.push("author_identity_disambiguation");
+    if (paper?.authors.length && surnameEvidence(claim.authors, paper.authors).usedAbbreviation) {
+      not_tested.push("full_family_name_agreement_for_abbreviated_author_match");
+    }
+  }
   REGISTRIES.forEach((source, index) => {
     const result = records[index]!;
     if (result.error?.status === 504) not_tested.push(`${source}_timeout`);
