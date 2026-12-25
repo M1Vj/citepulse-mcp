@@ -31,36 +31,47 @@ export interface Paper {
 
 export const compareText = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0;
 
+const foldTitle = (text: string) => text.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "");
+const words = (folded: string) => folded.replace(/[’']/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
 export function normalizeTitle(text: string): string {
-  return text.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "")
-    .replace(/[’']/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return words(foldTitle(text));
 }
 
-function titleLanguageTokens(text: string): string[] {
-  return text.normalize("NFKC").toLowerCase()
-    .match(/(?<![\p{L}\p{N}])(?:c\+\+|[cf]#|[cf](?!\p{L}))/gu) ?? [];
+// A switch from a non-Latin script is a boundary even without whitespace.
+// Keep Latin suffixes like "music++" and identifier digits outside the guard.
+const languageToken = /(?<![\p{Script=Latin}\p{N}])(?:c\+\+|[cf]#|(?:[cf]|\.?net)(?!\p{Script=Latin}))/gu;
+const languageFamily = (token: string) => token.replace(/[.+#]/g, "");
+function titleEvidence(text: string) {
+  const tokens: string[] = [];
+  const spaced = foldTitle(text).replace(languageToken, token => {
+    tokens.push(token);
+    return token === languageFamily(token) ? token : " " + token + " ";
+  });
+  return { tokens, normalized: words(spaced) };
 }
 
-function compatibleTitleLanguageSymbols(left: string, right: string): boolean {
-  const l = titleLanguageTokens(left);
-  const r = titleLanguageTokens(right);
+function compatibleTitleLanguageSymbols(l: string[], r: string[]): boolean {
   const relevantFamilies = new Set([...l, ...r]
-    .filter((token) => token.length > 1)
-    .map((token) => token.charAt(0)));
+    .filter((token) => token !== languageFamily(token))
+    .map(languageFamily));
   if (!relevantFamilies.size) return true;
-  const significant = (tokens: string[]) => tokens.filter((token) => relevantFamilies.has(token.charAt(0)));
+  const significant = (tokens: string[]) => tokens.filter((token) => relevantFamilies.has(languageFamily(token)));
   const ls = significant(l);
   const rs = significant(r);
   return ls.length === rs.length && ls.every((token, index) => token === rs[index]);
 }
 
 export function titleSimilarity(left: string, right: string): number {
-  return compatibleTitleLanguageSymbols(left, right) ? normalizedTextSimilarity(left, right) : 0;
+  const a = titleEvidence(left), b = titleEvidence(right);
+  return compatibleTitleLanguageSymbols(a.tokens, b.tokens) ? wordSimilarity(a.normalized, b.normalized) : 0;
 }
 
 export function normalizedTextSimilarity(left: string, right: string): number {
-  const normalizedLeft = normalizeTitle(left);
-  const normalizedRight = normalizeTitle(right);
+  return wordSimilarity(normalizeTitle(left), normalizeTitle(right));
+}
+
+function wordSimilarity(normalizedLeft: string, normalizedRight: string): number {
   if (!normalizedLeft || !normalizedRight) return 0;
   if (normalizedLeft === normalizedRight) return 1;
   const leftWords = normalizedLeft.split(" ");
@@ -249,9 +260,8 @@ function hasSameIdentifier(left: Paper, right: Paper): boolean {
 function samePaper(left: Paper, right: Paper): boolean {
   if (hasSameIdentifier(left, right)) return true;
   if ((left.doi && right.doi) || (arxivFor(left) && arxivFor(right)) || (left.openAlexId && right.openAlexId)) return false;
-  if (!compatibleTitleLanguageSymbols(left.title, right.title)) return false;
-  const title = normalizeTitle(left.title);
-  if (!title || title !== normalizeTitle(right.title)) return false;
+  const a = titleEvidence(left.title), b = titleEvidence(right.title);
+  if (!a.normalized || a.normalized !== b.normalized || !compatibleTitleLanguageSymbols(a.tokens, b.tokens)) return false;
   const leftFirst = left.authors[0];
   const rightFirst = right.authors[0];
   return (!leftFirst || !rightFirst || surname(leftFirst) === surname(rightFirst)) &&
@@ -309,7 +319,7 @@ function compatibleFallbackLanguage(members: Paper[], paper: Paper, peers: Map<P
   const left = new Set(members.flatMap((member) => peers.get(member) ?? [member]));
   const right = peers.get(paper) ?? [paper];
   return [...left].every((a) => right.every((b) =>
-    !a.title.trim() || !b.title.trim() || compatibleTitleLanguageSymbols(a.title, b.title)));
+    !a.title.trim() || !b.title.trim() || compatibleTitleLanguageSymbols(titleEvidence(a.title).tokens, titleEvidence(b.title).tokens)));
 }
 
 export function deduplicate(papers: Paper[]): Paper[] {

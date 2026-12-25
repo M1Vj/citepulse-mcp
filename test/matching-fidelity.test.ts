@@ -26,6 +26,10 @@ test.each<[string, string]>([
   ["migration from C++ to C#", "migration from C# to C++"],
   ["comparison of C and C++", "comparison of C++ and C"],
   ["C#based", "C-based"], ["C++based", "C-based"], ["F#minor", "F minor"],
+  ["中文C++研究", "中文C#研究"], ["C++与C#", "C++与C++"],
+  ["中文C与C++", "中文C++与C"], ["言語Ｆ＃入門", "言語F入門"],
+  ["примерC++кода", "примерC#кода"], ["تجربةC#بحث", "تجربةC++بحث"],
+  ["中文.NET研究", "中文NET研究"], [".NET与NET", "NET与.NET"],
 ])("title evidence distinguishes %s from %s even in long context", async (claimed, indexed) => {
   const fetchImpl = languageFixtures([{ doi: DOI, title: LANGUAGE_CONTEXT(indexed) }]);
   const byDoi = await runTool("verify_doi_and_citation", { doi: DOI, title: LANGUAGE_CONTEXT(claimed) }, { fetchImpl });
@@ -39,6 +43,10 @@ test.each<[string, string]>([
   [LANGUAGE_CONTEXT("C++based"), LANGUAGE_CONTEXT("C++-based")],
   [LANGUAGE_CONTEXT("Ｆ＃minor"), LANGUAGE_CONTEXT("F# minor")],
   ["Cafe citations", "Café citations"],
+  ["中文Ｃ＋＋研究", "中文 C++ 研究"], ["C++与C#", "C++ 与 C#"],
+  ["言語Ｆ＃入門", "言語 F# 入門"], ["中文．ＮＥＴ研究", "中文 .NET 研究"],
+  ["Music++ research", "Music# research"], ["Éc++ research", "Éc# research"],
+  ["A.network analysis", "A network analysis"], ["2C++ study", "2C# study"],
 ])("title evidence accepts equivalent %s and %s", async (claimed, indexed) => {
   const fetchImpl = languageFixtures([{ doi: DOI, title: indexed }]);
   const byDoi = await runTool("verify_doi_and_citation", { doi: DOI, title: claimed }, { fetchImpl });
@@ -142,6 +150,10 @@ test("title-language guard preserves the existing normalized venue scoring path"
 const work = (title: string, doi?: string): Paper => ({ source: "crossref", title, authors: [], kind: "article", ...(doi ? { doi } : {}) });
 
 test("identifier-less title fallback keeps distinct language relations separate", () => {
+  expect(deduplicate([work("中文C++研究"), work("中文C#研究")])).toHaveLength(2);
+  expect(deduplicate([work("C++与C#"), work("C++与C++")])).toHaveLength(2);
+  expect(deduplicate([work("中文.NET研究"), work("中文NET研究")])).toHaveLength(2);
+  expect(deduplicate([work("中文Ｃ＋＋研究"), work("中文 C++ 研究")])).toHaveLength(1);
   expect(deduplicate([work("Migration from C++ to C#"), work("Migration from C# to C++")]).length).toBe(2);
   expect(deduplicate([work("F#minor research"), work("F minor research")]).length).toBe(2);
   expect(deduplicate([work("C++based research"), work("C++-based research")]).length).toBe(1);
