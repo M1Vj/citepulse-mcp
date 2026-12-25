@@ -60,7 +60,7 @@ export async function runCli(args: string[]) {
 }
 
 if (import.meta.main) {
-  runCli(process.argv.slice(2)).catch((error) => {
+  await runCli(process.argv.slice(2)).catch((error) => {
     const failure = publicError(error);
     process.stderr.write(`${failure.code}: ${failure.message}\n`);
     process.exitCode = failure.status === 400 ? 2 : 1;

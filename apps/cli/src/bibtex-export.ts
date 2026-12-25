@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { canonicalJson, RECEIPT_SCHEMA } from "../../../packages/core/src/receipt.ts";
 import { InvalidInputError } from "../../../packages/core/src/errors.ts";
 import { citationFormats } from "../../../packages/core/src/paper.ts";
@@ -19,13 +20,12 @@ function strings(value: unknown): string[] {
   if (!Array.isArray(value) || !value.every((entry) => typeof entry === "string")) return fail("Expected receipt evidence strings.");
   return value as string[];
 }
-async function digest(value: unknown): Promise<string> {
+function digest(value: unknown): string {
   let canonical: string;
   try { canonical = canonicalJson(value); } catch { return fail("Receipt contains a non-JSON value."); }
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
-  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return createHash("sha256").update(canonical).digest("hex");
 }
-async function verifyReceipt(value: unknown) {
+function verifyReceipt(value: unknown) {
   const receipt = obj(value);
   const { receipt_sha256, ...payload } = receipt;
   if (receipt.schema_version !== RECEIPT_SCHEMA || typeof receipt_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(receipt_sha256)) return fail("Expected a complete v1 receipt.");
@@ -34,7 +34,7 @@ async function verifyReceipt(value: unknown) {
   obj(receipt.result);
   strings(receipt.sources);
   strings(receipt.not_tested);
-  if (await digest(payload) !== receipt_sha256) return fail("Receipt digest mismatch.");
+  if (digest(payload) !== receipt_sha256) return fail("Receipt digest mismatch.");
   return { receipt, receipt_sha256 };
 }
 
@@ -172,7 +172,7 @@ export async function assembleBibtexCorpus(payload: unknown) {
   if (!Array.isArray(input.receipts) || !Array.isArray(input.select) || !input.select.length) return fail("Explicit receipt selections required.");
   if (input.select.length > MAX_SELECTIONS) return fail("Export supports at most 256 selections, including repeats.");
   let remaining = MAX_EXPORT_BYTES;
-  const cache = new Map<number, Awaited<ReturnType<typeof verifyReceipt>>>();
+  const cache = new Map<number, ReturnType<typeof verifyReceipt>>();
   const entries = new Map<string, { seed: string; body: string; bibtex: string }>();
   const mappings = [];
   for (const value of input.select) {
@@ -180,7 +180,7 @@ export async function assembleBibtexCorpus(payload: unknown) {
     if (typeof selection.receipt !== "number" || typeof selection.path !== "string") return fail("Malformed selection.");
     let verified = cache.get(selection.receipt);
     if (!verified) {
-      verified = await verifyReceipt(item(input.receipts, selection.receipt));
+      verified = verifyReceipt(item(input.receipts, selection.receipt));
       cache.set(selection.receipt, verified);
     }
     const { record, evidence, warning } = selected(verified.receipt, selection.path);
@@ -189,7 +189,7 @@ export async function assembleBibtexCorpus(payload: unknown) {
     if (remaining < 0) return fail("Selected records and evidence exceed 4 MiB including repeats.");
     const entry = extract(record);
     const seed = canonicalJson(entry.identity);
-    const key = "cpv1_" + await digest(entry.identity);
+    const key = "cpv1_" + digest(entry.identity);
     const previous = entries.get(key);
     if (previous && (previous.seed !== seed || previous.body !== entry.body)) return fail("Stable key has conflicting identity or bibliography; select one explicit version.");
     if (!previous) entries.set(key, { seed, body: entry.body, bibtex: entry.head + key + entry.tail });
