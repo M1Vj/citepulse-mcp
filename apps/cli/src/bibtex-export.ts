@@ -1,5 +1,9 @@
 import { canonicalJson, RECEIPT_SCHEMA } from "../../../packages/core/src/receipt.ts";
 import { InvalidInputError } from "../../../packages/core/src/errors.ts";
+import { citationFormats } from "../../../packages/core/src/paper.ts";
+
+const MAX_SELECTIONS = 256;
+export const MAX_EXPORT_BYTES = 4 * 1024 * 1024;
 
 type Obj = Record<string, unknown>;
 const fail = (message: string): never => { throw new InvalidInputError(message); };
@@ -131,6 +135,12 @@ function extract(record: Obj) {
         (field[3] === ",") !== (index < lines.length - 1) || !balanced(field[2]!)) return fail("Unsupported generated BibTeX fields.");
     fields.set(field[1]!, field[2]!);
   }
+  // Render only the indexed title with the same escaping as the v1 issuer.
+  // A user's original claim can legitimately differ from this indexed record.
+  const titleOnly = citationFormats({ source: "crossref", kind: "misc", title: record.title, authors: [] }).bibtex;
+  if (/[\r\n]/.test(record.title) || !titleOnly?.endsWith("\n  title = {" + fields.get("title") + "}\n}")) {
+    return fail("Indexed title does not match the issued BibTeX.");
+  }
   const ids = [["doi", record.doi], ["arxiv", record.arxiv_id], ["oa", record.openalex_id]] as const;
   for (const [, value] of ids) {
     if (value !== null && (typeof value !== "string" || !value.trim())) return fail("Malformed indexed identifier.");
@@ -160,6 +170,8 @@ function extract(record: Obj) {
 export async function assembleBibtexCorpus(payload: unknown) {
   const input = obj(payload);
   if (!Array.isArray(input.receipts) || !Array.isArray(input.select) || !input.select.length) return fail("Explicit receipt selections required.");
+  if (input.select.length > MAX_SELECTIONS) return fail("Export supports at most 256 selections, including repeats.");
+  let remaining = MAX_EXPORT_BYTES;
   const cache = new Map<number, Awaited<ReturnType<typeof verifyReceipt>>>();
   const entries = new Map<string, { seed: string; body: string; bibtex: string }>();
   const mappings = [];
@@ -172,6 +184,9 @@ export async function assembleBibtexCorpus(payload: unknown) {
       cache.set(selection.receipt, verified);
     }
     const { record, evidence, warning } = selected(verified.receipt, selection.path);
+    // Count every occurrence before rendering, hashing or retaining another mapping.
+    remaining -= Buffer.byteLength(JSON.stringify({ record, evidence }));
+    if (remaining < 0) return fail("Selected records and evidence exceed 4 MiB including repeats.");
     const entry = extract(record);
     const seed = canonicalJson(entry.identity);
     const key = "cpv1_" + await digest(entry.identity);

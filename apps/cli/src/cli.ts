@@ -2,7 +2,7 @@
 import { createInterface } from "node:readline";
 import { boundedText } from "../../../packages/core/src/upstream.ts";
 import { handleMcp, InvalidInputError, isToolName, publicError, rpcError, runTool, TOOL_NAMES } from "../../../packages/core/src/index.ts";
-import { assembleBibtexCorpus } from "./bibtex-export.ts";
+import { assembleBibtexCorpus, MAX_EXPORT_BYTES } from "./bibtex-export.ts";
 
 const MAX_INPUT = 2 * 1024 * 1024;
 const usage = `Usage\n  citepulse <tool> '<JSON object>'\n  citepulse <tool> -                     Read JSON from stdin\n  citepulse bibtex-export -              Export selected local BibTeX records\n  citepulse mcp-stdio                    Run an MCP server over stdin/stdout\n  citepulse --help\n\nTools\n${TOOL_NAMES.map((name) => `  ${name}`).join("\n")}\n`;
@@ -24,7 +24,9 @@ export async function runCli(args: string[]) {
       throw new InvalidInputError("Expected a UTF-8 JSON corpus argument of at most 2 MiB on stdin.");
     }
     const result = await assembleBibtexCorpus(payload);
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    const output = `${JSON.stringify(result, null, 2)}\n`;
+    if (Buffer.byteLength(output) > MAX_EXPORT_BYTES) throw new InvalidInputError("Export output exceeds 4 MiB.");
+    process.stdout.write(output);
     return;
   }
   const options = { openAlexApiKey: process.env.OPENALEX_API_KEY, crossrefMailto: process.env.CROSSREF_MAILTO };

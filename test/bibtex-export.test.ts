@@ -71,6 +71,24 @@ test("repeated same records collapse while every selection remains mapped", asyn
   expect(new Set(result.mappings.map(m => m.stable_key)).size).toBe(1);
 });
 
+test("repeated selections preserve mappings up to the limit and reject overflow", async () => {
+  const receipts = [await verifyReceipt(work("Fictional paper", "Alpha"))];
+  const select = Array(256).fill({ receipt: 0, path: canonicalPath });
+  const result = await assembleBibtexCorpus({ receipts, select });
+  expect(result.mappings).toHaveLength(256);
+  expect(entries(result.bibtex)).toHaveLength(1);
+  await expect(assembleBibtexCorpus({ receipts, select: [...select, select[0]] })).rejects.toThrow("256 selections");
+});
+
+test("repeated large evidence cannot amplify a small selection list into excessive output", async () => {
+  const paper = work("Example", "Alpha");
+  const receipt = await makeReceipt({ tool: "verify_doi_and_citation", input: { title: paper.title },
+    sources: ["crossref"], result: verification(paper), not_tested: ["文".repeat(200_000)] });
+  expect((await one(receipt)).mappings).toHaveLength(1);
+  const select = Array(8).fill({ receipt: 0, path: canonicalPath });
+  await expect(assembleBibtexCorpus({ receipts: [receipt], select })).rejects.toThrow("4 MiB");
+});
+
 test("actual distinct CJK records have distinct export keys despite legacy collision", async () => {
   const a = work("漢字論文甲", "山田", "10.99999/example-a"), b = work("中文論文乙", "王", "10.99999/example-b");
   expect(a.bibtex).toContain("@article{work2024citation,");
@@ -101,6 +119,19 @@ test("preserves bibliography bytes except header key, including ordinary Latin a
   expect(result.mappings[0]!.receipt_sha256).toBe(receipt.receipt_sha256);
   expect(JSON.stringify(receipt)).toBe(before);
   expect(receipt.result.canonical?.apa).toBe(paper.apa);
+});
+
+test("rehashed titles must agree exactly with the escaped title of the issued entry", async () => {
+  const p = work("中文 C# & 50% {a_b} \\ $ ^ ~", "Alpha", "10.99999/title");
+  expect((await one(await verifyReceipt(p))).bibtex).toContain("中文 C\\#");
+  for (const changed of [
+    { ...p, title: p.title.replace("C#", "C++") },
+    { ...p, bibtex: p.bibtex!.replace("中文", "English") },
+    { ...p, title: p.title + "\nextra" },
+  ]) {
+    await expect(one(await verifyReceipt(changed))).rejects.toThrow("Indexed title");
+    await expect(one(await searchReceipt([changed]), "/result/papers/0")).rejects.toThrow("Indexed title");
+  }
 });
 
 test("same known identity stable separately, conflicting bodies fail together", async () => {

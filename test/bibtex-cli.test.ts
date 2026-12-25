@@ -60,6 +60,34 @@ test("CLI export rejects malformed stdin and selection without partial stdout",a
   const wrong=await cli(["bibtex-export","-"],JSON.stringify({receipts:[receipt],select:[{receipt:0,path:"/input"}]}));
   expect(wrong.status).toBe(2);expect(wrong.stdout).toBe("");expect(wrong.stderr).toMatch(/^INVALID_INPUT:/);
 });
+test("CLI rejects contradictory titles and selection overflow without partial stdout", async () => {
+  const { receipt, paper } = await fixtureReceipt();
+  const { receipt_sha256, ...payload } = receipt;
+  const changed = await makeReceipt({ ...payload, result: { ...payload.result, canonical: { ...paper, title: "Other" } } });
+  const first = { receipt: 0, path: "/result/canonical" };
+  for (const [select, message] of [
+    [[first, { ...first, receipt: 1 }], "Indexed title"],
+    [Array(257).fill(first), "256 selections"],
+  ] as const) {
+    const result = await cli(["bibtex-export", "-"], JSON.stringify({ receipts: [receipt, changed], select }));
+    expect(result.status).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toStartWith("INVALID_INPUT:");
+    expect(result.stderr).toContain(message);
+  }
+});
+
+test("CLI also bounds formatted mapping output before writing any bytes", async () => {
+  const { receipt } = await fixtureReceipt();
+  const { receipt_sha256, ...payload } = receipt;
+  const expanded = await makeReceipt({ ...payload, not_tested: Array(2_000).fill("x") });
+  const select = Array(160).fill({ receipt: 0, path: "/result/canonical" });
+  const result = await cli(["bibtex-export", "-"], JSON.stringify({ receipts: [expanded], select }));
+  expect(result.status).toBe(2);
+  expect(result.stdout).toBe("");
+  expect(result.stderr).toContain("Export output exceeds 4 MiB");
+});
+
 test("local export help does not expand MCP tool discovery",async()=>{
   const help=await cli(["--help"]);expect(help.status).toBe(0);expect(help.stderr).toBe("");
   expect(help.stdout).toContain("citepulse bibtex-export -");expect(help.stdout).toContain("citepulse <tool> -");expect(help.stdout).toContain("citepulse mcp-stdio");
