@@ -25,6 +25,28 @@ bun run worker:dev --var CITEPULSE_PAYMENT_MODE:disabled
 
 For a local MCP client, set the command to `bun` and pass the absolute path to `apps/cli/src/cli.ts` followed by `mcp-stdio`. The root Dockerfile packages the same stdio server. The CLI also accepts JSON on standard input when the argument is `-`.
 
+### Export selected saved receipts locally
+
+Legacy BibTeX citation keys are convenience labels, not persistent work IDs. Distinct works can share one key. Do not silently rename citations in an existing bibliography. For a **new** bibliography assembled from saved v1 receipts, explicitly select records for the local `stable-v1` export:
+
+Run this example in Bash with `jq` installed.
+
+```bash
+(
+  set -o pipefail
+  output_dir=$(mktemp -d ./citepulse-export.XXXXXX) &&
+  jq -s '{receipts: ., select: [{receipt: 0, path: "/result/canonical"}]}' saved-receipt.json | bun run cli bibtex-export - > "$output_dir/export.json" &&
+  jq -er '.bibtex' "$output_dir/export.json" > "$output_dir/bibliography.bib" &&
+  printf 'Export completed in %s\n' "$output_dir"
+)
+```
+
+This example creates a fresh output directory and writes the bibliography only after the exporter succeeds, preserving any previous export files. The local command accepts JSON on stdin only, checks selected receipt digests, and prints the separate BibTeX corpus and legacy-to-stable-key mappings. A matching digest checks parsed receipt consistency, not origin, citation accuracy or freshness. All records must be explicitly selected: use `/result/canonical` for verification, `/result/references/0/canonical` for an audit row, `/result/papers/0` for search, or `/result/work`, `/result/referenced_works/0`, `/result/citing_works/0` for a found citation graph. Indices are zero-based. Input is bounded to 2 MiB. No provider calls, receipt mutations, new API fields or automatic migration.
+
+Each export accepts up to 256 selections, including repeats. Identical entries share one key and one bibliography entry. Each selection keeps its own mapping. The combined selected records and evidence (compact UTF-8 JSON, counting each occurrence) and the final JSON output each have a 4 MiB limit. Split larger exports into smaller batches. If a limit is exceeded or an indexed title disagrees with its escaped BibTeX title, the CLI exits with code 2 and writes no partial output.
+
+The versioned keys use exact indexed identifier namespaces when available, falling back to the issued bibliography metadata. Metadata corrections or stronger identifiers can change a fallback key. Conflicting content for one identity is rejected before output. Review the mappings, evidence and retraction warnings, and update in-text keys together only if you choose to migrate a bibliography. The exporter preserves the issued entry fields. It neither parses arbitrary BibTeX nor sanitizes TeX. Unsupported generated entry shapes are rejected and incomplete metadata remains incomplete. Do not compile untrusted bibliography text.
+
 ```sh
 curl -sS http://localhost:8787/v1/check_reference_list \
   -H 'Content-Type: application/json' \

@@ -2,14 +2,31 @@
 import { createInterface } from "node:readline";
 import { boundedText } from "../../../packages/core/src/upstream.ts";
 import { handleMcp, InvalidInputError, isToolName, publicError, rpcError, runTool, TOOL_NAMES } from "../../../packages/core/src/index.ts";
+import { assembleBibtexCorpus, MAX_EXPORT_BYTES } from "./bibtex-export.ts";
 
 const MAX_INPUT = 2 * 1024 * 1024;
-const usage = `Usage\n  citepulse <tool> '<JSON object>'\n  citepulse <tool> -                     Read JSON from stdin\n  citepulse mcp-stdio                    Run an MCP server over stdin/stdout\n  citepulse --help\n\nTools\n${TOOL_NAMES.map((name) => `  ${name}`).join("\n")}\n`;
+const usage = `Usage\n  citepulse <tool> '<JSON object>'\n  citepulse <tool> -                     Read JSON from stdin\n  citepulse bibtex-export -              Export selected local BibTeX records\n  citepulse mcp-stdio                    Run an MCP server over stdin/stdout\n  citepulse --help\n\nTools\n${TOOL_NAMES.map((name) => `  ${name}`).join("\n")}\n`;
 
 export async function runCli(args: string[]) {
   const [command, input] = args;
   if (!command || command === "--help" || command === "-h") {
     process.stdout.write(usage);
+    return;
+  }
+  if (command === "bibtex-export") {
+    if (args.length !== 2 || input !== "-") throw new InvalidInputError("Use citepulse bibtex-export - with explicit JSON selections on stdin.");
+    let payload: unknown;
+    try {
+      const body = await boundedText(new Response(Bun.stdin.stream()), MAX_INPUT);
+      if (Buffer.byteLength(body) > MAX_INPUT) throw new RangeError();
+      payload = JSON.parse(body) as unknown;
+    } catch {
+      throw new InvalidInputError("Expected a UTF-8 JSON corpus argument of at most 2 MiB on stdin.");
+    }
+    const result = await assembleBibtexCorpus(payload);
+    const output = `${JSON.stringify(result, null, 2)}\n`;
+    if (Buffer.byteLength(output) > MAX_EXPORT_BYTES) throw new InvalidInputError("Export output exceeds 4 MiB.");
+    process.stdout.write(output);
     return;
   }
   const options = { openAlexApiKey: process.env.OPENALEX_API_KEY, crossrefMailto: process.env.CROSSREF_MAILTO };
@@ -43,7 +60,7 @@ export async function runCli(args: string[]) {
 }
 
 if (import.meta.main) {
-  runCli(process.argv.slice(2)).catch((error) => {
+  await runCli(process.argv.slice(2)).catch((error) => {
     const failure = publicError(error);
     process.stderr.write(`${failure.code}: ${failure.message}\n`);
     process.exitCode = failure.status === 400 ? 2 : 1;
