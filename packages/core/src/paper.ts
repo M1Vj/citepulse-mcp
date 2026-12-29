@@ -173,7 +173,7 @@ export function citationFormats(paper: Paper): { bibtex: string | null; apa: str
     : paper.kind === "incollection" || paper.kind === "inproceedings"
       ? [paper.venue && `In ${paper.venue}${paper.pages ? ` (pp. ${paper.pages})` : ""}`, paper.publisher].filter(Boolean).join(". ")
       : paper.kind === "preprint" ? paper.venue ?? paper.publisher ?? "" : paper.publisher ?? paper.venue ?? "";
-  const locator = paper.doi ? `https://doi.org/${doiPath(paper.doi)}` : arxivId ? `https://arxiv.org/abs/${arxivId}` : "";
+  const locator = paper.doi ? `https://doi.org/${doiPath(paper.doi).replace(/\.+$/, (dots) => "%2E".repeat(dots.length))}` : arxivId ? `https://arxiv.org/abs/${arxivId}` : "";
   return { bibtex, apa: [prefix, container && terminalPeriod(container), locator].filter(Boolean).join(" ") };
 }
 
@@ -259,5 +259,5 @@ export function deduplicate(papers: Paper[]): Paper[] {
 }
 
 export function asDoi(value: string | undefined): string | undefined {
-  return value ? doiIdentifier(value) ?? undefined : undefined;
+  return value ? doiIdentifier(value, "registry") ?? undefined : undefined;
 }

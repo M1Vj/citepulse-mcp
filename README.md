@@ -2,6 +2,8 @@
 
 **[Prepare a bibliography check](https://m1vj.github.io/agentic-proof-web/tools/#references)** by pasting up to 25 DOIs, one per line. To compare titles, paste the DOI and title columns together from a spreadsheet. For one paper, use the [single citation form](https://m1vj.github.io/agentic-proof-web/tools/#citepulse).
 
+DOI arguments are identifiers, not citation prose. Direct bare DOI input (including a structured JSON `doi` field) retains terminal periods, semicolons and commas; omit punctuation that belongs only to the surrounding sentence. For a pasted resolver URL, literal trailing `.,;` are treated as prose; percent-encode meaningful terminal punctuation (`%2E`, `%3B`, or `%2C`). For example, the fictional `https://doi.org/10.99999/demo%2E` denotes `10.99999/demo.`. URL paths are decoded once. Keep the original encoded URL when re-editing a DOI in the browser preparer.
+
 Both forms prepare JSON for free in your browser. Review the data before sharing it. [CitePulse on Apify](https://apify.com/m1vj/citepulse-mcp) charges $0.020 per list audit event or $0.010 per single citation event. Partial results can also be billed. Confirm current pricing before starting.
 
 CitePulse checks citations against academic indexes and returns a JSON receipt with the match, field-level evidence and a SHA-256 digest. It runs as an Apify Standby Actor, Cloudflare Worker or local CLI. It queries Crossref, OpenAlex, arXiv and DataCite over HTTPS. PDF links are metadata only.
