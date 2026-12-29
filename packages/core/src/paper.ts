@@ -31,14 +31,47 @@ export interface Paper {
 
 export const compareText = (left: string, right: string): number => left < right ? -1 : left > right ? 1 : 0;
 
+const foldTitle = (text: string) => text.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "");
+const words = (folded: string) => folded.replace(/[’']/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
 export function normalizeTitle(text: string): string {
-  return text.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "")
-    .replace(/[’']/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return words(foldTitle(text));
+}
+
+// A switch from a non-Latin script is a boundary even without whitespace.
+// Keep Latin suffixes like "music++" and identifier digits outside the guard.
+const languageToken = /(?<![\p{Script=Latin}\p{N}])(?:c\+\+|[cf]#|(?:[cf]|\.?net)(?!\p{Script=Latin}))/gu;
+const languageFamily = (token: string) => token.replace(/[.+#]/g, "");
+function titleEvidence(text: string) {
+  const tokens: string[] = [];
+  const spaced = foldTitle(text).replace(languageToken, token => {
+    tokens.push(token);
+    return token === languageFamily(token) ? token : " " + token + " ";
+  });
+  return { tokens, normalized: words(spaced) };
+}
+
+function compatibleTitleLanguageSymbols(l: string[], r: string[]): boolean {
+  const relevantFamilies = new Set([...l, ...r]
+    .filter((token) => token !== languageFamily(token))
+    .map(languageFamily));
+  if (!relevantFamilies.size) return true;
+  const significant = (tokens: string[]) => tokens.filter((token) => relevantFamilies.has(languageFamily(token)));
+  const ls = significant(l);
+  const rs = significant(r);
+  return ls.length === rs.length && ls.every((token, index) => token === rs[index]);
 }
 
 export function titleSimilarity(left: string, right: string): number {
-  const normalizedLeft = normalizeTitle(left);
-  const normalizedRight = normalizeTitle(right);
+  const a = titleEvidence(left), b = titleEvidence(right);
+  return compatibleTitleLanguageSymbols(a.tokens, b.tokens) ? wordSimilarity(a.normalized, b.normalized) : 0;
+}
+
+export function normalizedTextSimilarity(left: string, right: string): number {
+  return wordSimilarity(normalizeTitle(left), normalizeTitle(right));
+}
+
+function wordSimilarity(normalizedLeft: string, normalizedRight: string): number {
   if (!normalizedLeft || !normalizedRight) return 0;
   if (normalizedLeft === normalizedRight) return 1;
   const leftWords = normalizedLeft.split(" ");
@@ -80,18 +113,45 @@ function surname(author: Person): string {
   return normalizeTitle(author.organization ? author.name : author.family ?? person(author.name).family ?? author.name);
 }
 
+export function surnameEvidence(claimed: string[], indexed: Person[]): { overlap: number; usedAbbreviation: boolean } {
+  const organizationNames = new Set(indexed.filter((author) => author.organization).map(surname).filter(Boolean));
+  const indexedFamilies = new Set(indexed.filter((author) => !author.organization).map(surname).filter(Boolean));
+  const claimedOrganizations = new Set<string>();
+  const claimedFamilies = new Set<string>();
+  for (const name of claimed) {
+    const normalized = normalizeTitle(name);
+    if (organizationNames.has(normalized)) claimedOrganizations.add(normalized);
+    else if (!name.includes(",") && indexedFamilies.has(normalized)) claimedFamilies.add(normalized);
+    else {
+      const family = surname(person(name));
+      if (family) claimedFamilies.add(family);
+    }
+  }
+  const total = claimedOrganizations.size + claimedFamilies.size;
+  if (!total) return { overlap: 0, usedAbbreviation: false };
+
+  const used = new Set<string>();
+  for (const family of claimedFamilies) {
+    if (indexedFamilies.has(family)) used.add(family);
+  }
+  let matched = claimedOrganizations.size + used.size;
+  let usedAbbreviation = false;
+  for (const family of claimedFamilies) {
+    if (family.includes(" ") || indexedFamilies.has(family)) continue;
+    // A short claimed surname may abbreviate one distinct, otherwise-unused indexed family.
+    const candidates = [...indexedFamilies].filter((name) => name.endsWith(" " + family));
+    const candidate = candidates.length === 1 ? candidates[0] : undefined;
+    if (candidate && !used.has(candidate)) {
+      used.add(candidate);
+      matched++;
+      usedAbbreviation = true;
+    }
+  }
+  return { overlap: Math.round(10000 * matched / total) / 10000, usedAbbreviation };
+}
+
 export function surnameOverlap(claimed: string[], indexed: Person[]): number {
-  const claimedSurnames = [...new Set(claimed.map((name) => surname(person(name))).filter(Boolean))];
-  const indexedSurnames = new Set(indexed.flatMap((author) => {
-    const name = surname(author);
-    return author.organization ? [name] : [name, name.split(" ").at(-1)!];
-  }).filter(Boolean));
-  if (!claimedSurnames.length) return 0;
-  const organizationNames = new Set(indexed.filter((author) => author.organization).map(surname));
-  const matched = claimedSurnames.filter((name) => indexedSurnames.has(name) || indexedSurnames.has(name.split(" ").at(-1)!));
-  const matchingOrganizations = new Set(claimed.filter((name) => organizationNames.has(normalizeTitle(name))).map((name) => surname(person(name))));
-  for (const name of matchingOrganizations) if (!matched.includes(name)) matched.push(name);
-  return Math.round(10000 * matched.length / claimedSurnames.length) / 10000;
+  return surnameEvidence(claimed, indexed).overlap;
 }
 
 export function doiPath(doi: string): string {
@@ -200,8 +260,8 @@ function hasSameIdentifier(left: Paper, right: Paper): boolean {
 function samePaper(left: Paper, right: Paper): boolean {
   if (hasSameIdentifier(left, right)) return true;
   if ((left.doi && right.doi) || (arxivFor(left) && arxivFor(right)) || (left.openAlexId && right.openAlexId)) return false;
-  const title = normalizeTitle(left.title);
-  if (!title || title !== normalizeTitle(right.title)) return false;
+  const a = titleEvidence(left.title), b = titleEvidence(right.title);
+  if (!a.normalized || a.normalized !== b.normalized || !compatibleTitleLanguageSymbols(a.tokens, b.tokens)) return false;
   const leftFirst = left.authors[0];
   const rightFirst = right.authors[0];
   return (!leftFirst || !rightFirst || surname(leftFirst) === surname(rightFirst)) &&
@@ -233,12 +293,42 @@ export function mergePapers(first: Paper, fallback: Paper): Paper {
   };
 }
 
+// Collect shared-identifier evidence up front without choosing a canonical record.
+function identifierPeers(papers: Paper[]): Map<Paper, Paper[]> {
+  const components: Paper[][] = [];
+  for (const paper of papers) {
+    const matches = components.flatMap((members, index) =>
+      members.some((member) => hasSameIdentifier(member, paper)) ? [index] : []);
+    const first = matches[0];
+    if (first === undefined) {
+      components.push([paper]);
+      continue;
+    }
+    const component = components[first]!;
+    component.push(paper);
+    for (const index of matches.slice(1).reverse()) {
+      component.push(...components[index]!);
+      components.splice(index, 1);
+    }
+  }
+  return new Map(components.flatMap((component) =>
+    component.map((member) => [member, component] as const)));
+}
+
+function compatibleFallbackLanguage(members: Paper[], paper: Paper, peers: Map<Paper, Paper[]>): boolean {
+  const left = new Set(members.flatMap((member) => peers.get(member) ?? [member]));
+  const right = peers.get(paper) ?? [paper];
+  return [...left].every((a) => right.every((b) =>
+    !a.title.trim() || !b.title.trim() || compatibleTitleLanguageSymbols(titleEvidence(a.title).tokens, titleEvidence(b.title).tokens)));
+}
+
 export function deduplicate(papers: Paper[]): Paper[] {
+  const peers = identifierPeers(papers);
   const groups: { members: Paper[]; canonical: Paper }[] = [];
   for (const paper of papers) {
     const sharedIds = groups.map((group, index) => group.members.some((member) => hasSameIdentifier(member, paper)) ? index : -1)
       .filter((index) => index >= 0);
-    const sharedTitles = sharedIds.length ? [] : groups.map((group, index) => samePaper(group.canonical, paper) ? index : -1)
+    const sharedTitles = sharedIds.length ? [] : groups.map((group, index) => samePaper(group.canonical, paper) && compatibleFallbackLanguage(group.members, paper, peers) ? index : -1)
       .filter((index) => index >= 0);
     const index = sharedIds[0] ?? (sharedTitles.length === 1 ? sharedTitles[0] : undefined);
     if (index === undefined) {
