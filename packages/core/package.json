@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "exports": "./src/index.ts",
-  "dependencies": { "fast-xml-parser": "5.12.1" }
+  "dependencies": { "entities": "4.5.0", "fast-xml-parser": "5.12.1" }
 }
