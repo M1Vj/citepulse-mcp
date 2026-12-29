@@ -1,3 +1,4 @@
+import { decodeHTMLStrict } from "entities";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { OperationalFetchError } from "./errors.ts";
 import { isObject, openAlexIdentifier, type ObjectValue } from "./input.ts";
@@ -36,10 +37,10 @@ function dateYear(value: unknown): number | undefined {
 
 function markup(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const entities: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " " };
   return clean(value.replace(/<\/?[a-z][\w:.-]*(?:\s[^<>]*)?\s*\/?>/gi, "")
-    .replace(/&(#(?:x[\da-f]+|\d+)|[a-z]+);/gi, (match, token: string) => {
-      if (token[0] !== "#") return Object.hasOwn(entities, token) ? entities[token]! : match;
+    .replace(/&(#(?:x[\da-f]+|\d+)|[a-z][a-z0-9]*);/gi, (match, token: string) => {
+      // Decode only this original, semicolon-terminated named reference.
+      if (token[0] !== "#") return decodeHTMLStrict(match);
       const hexadecimal = token[1]?.toLowerCase() === "x";
       const point = Number.parseInt(token.slice(hexadecimal ? 2 : 1), hexadecimal ? 16 : 10);
       return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : match;

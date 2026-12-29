@@ -10,12 +10,15 @@ const MAX_TEXT = 500;
 const MAX_NAME = 150;
 const MAX_AUTHORS = 100;
 
-export function doiIdentifier(value: string): string | null {
+export function doiIdentifier(value: string, context: "input" | "registry" = "input"): string | null {
   let id = value.trim();
+  let proseSuffixLength = 0;
   if (/^https?:\/\/(?:dx\.)?doi\.org\//i.test(id)) {
     try {
       const path = id.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
       if (/[?#]/.test(path)) return null;
+      // Trim only literal prose punctuation on user-pasted URLs; percent escapes identify DOI content.
+      if (context === "input") proseSuffixLength = /[.,;]+$/.exec(path)?.[0].length ?? 0;
       id = decodeURIComponent(path);
     } catch {
       return null;
@@ -24,7 +27,8 @@ export function doiIdentifier(value: string): string | null {
     id = id.replace(/^doi:\s*/i, "");
   }
   if (id.split("/").some((segment) => segment === "." || segment === "..")) return null;
-  id = id.toLowerCase().replace(/[.,;]+$/, "");
+  if (proseSuffixLength) id = id.slice(0, -proseSuffixLength);
+  id = id.toLowerCase();
   return id.length <= MAX_DOI && /^10\.\d{4,}(?:\.\d+)*\/[^\s\p{Cc}\p{Cs}\\]+$/u.test(id) &&
     !id.split("/").some((segment) => segment === "." || segment === "..") ? id : null;
 }
