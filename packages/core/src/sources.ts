@@ -1,7 +1,7 @@
 import { decodeHTMLStrict } from "entities";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { OperationalFetchError } from "./errors.ts";
-import { isObject, openAlexIdentifier, type ObjectValue } from "./input.ts";
+import { isObject, openAlexIdentifier, urlIdentifier, type ObjectValue } from "./input.ts";
 import { arxivIdentifier, asDoi, doiPath, person, type Paper, type PaperKind, type Person } from "./paper.ts";
 import type { Source, Upstream } from "./upstream.ts";
 
@@ -48,14 +48,11 @@ function markup(value: unknown): string | undefined {
 }
 
 function pdfUrl(value: unknown): string | undefined {
-  if (typeof value !== "string" || value.length > 2000) return undefined;
-  try {
-    const url = new URL(value);
-    if (url.protocol === "http:" && url.hostname === "arxiv.org") url.protocol = "https:";
-    return url.protocol === "https:" && !url.username && !url.password ? url.href : undefined;
-  } catch {
-    return undefined;
-  }
+  const normalized = urlIdentifier(value);
+  if (!normalized || normalized.length > 2000) return undefined;
+  const url = new URL(normalized);
+  if (url.protocol === "http:" && url.hostname === "arxiv.org" && !url.port) url.protocol = "https:";
+  return url.protocol === "https:" ? url.href : undefined;
 }
 
 function kind(value: unknown): PaperKind {
@@ -121,7 +118,7 @@ function openAlexPaper(item: ObjectValue): Paper {
   const bibliographic = record(item.biblio);
   const firstPage = clean(bibliographic.first_page);
   const lastPage = clean(bibliographic.last_page);
-  const openLocations = [best, primary, ...list(item.locations).map(record)];
+  const openLocations = [best, primary, ...list(item.locations).slice(0, 1000).map(record)];
   const title = markup(item.title) ?? markup(item.display_name) ?? "";
   const retracted = item.is_retracted === true || isRetractionKind(item.type) ||
     /^(?:withdrawal|withdrawn|removal|removed|retraction|retracted)(?:\s+notice)?\s*[:–—]/i.test(title);
@@ -223,10 +220,24 @@ export async function crossrefRetraction(api: Upstream, doi: string): Promise<bo
   const response = await api.json("crossref", "/works", { filter: `updates:${doi}`, rows: "100", select: "DOI,update-to" });
   const items = record(record(response).message).items;
   if (!Array.isArray(items)) return shape("crossref");
-  return items.some((notice) => list(record(notice)["update-to"]).some((update) => {
-    const value = record(update);
-    return isRetractionKind(value.type) && asDoi(clean(value.DOI)) === doi;
-  }));
+  // Unreadable notices cannot establish the absence of a retraction.
+  let incomplete = false;
+  for (const notice of items) {
+    const updates = record(notice)["update-to"];
+    if (!Array.isArray(updates) || !updates.length) {
+      incomplete = true;
+      continue;
+    }
+    for (const update of updates) {
+      const { DOI, type } = record(update);
+      const target = asDoi(clean(DOI));
+      if (isRetractionKind(type) && target === doi) return true;
+      if (!target || !clean(type)) incomplete = true;
+    }
+  }
+  const total = record(record(response).message)["total-results"];
+  if (incomplete || (total !== undefined && numeric(total) !== items.length)) return shape("crossref");
+  return false;
 }
 
 export async function dataCiteFind(api: Upstream, doi: string): Promise<Paper | null> {
@@ -253,10 +264,14 @@ export async function openAlexFind(api: Upstream, identifier: string, graph = fa
   const item = record(response);
   const paper = openAlexPaper(item);
   if (!paper.openAlexId || (doi ? paper.doi !== doi : paper.openAlexId !== identifier)) return shape("openalex");
+  if (graph && item.counts_by_year != null && !Array.isArray(item.counts_by_year)) return shape("openalex");
+  const seen = new Set<number>();
   const countsByYear: CitationYear[] = list(item.counts_by_year).flatMap((item) => {
     const citationYear = year(record(item).year);
     const count = numeric(record(item).cited_by_count);
-    return citationYear !== undefined && count !== undefined ? [{ year: citationYear, cited_by_count: count }] : [];
+    if (citationYear === undefined || count === undefined || seen.has(citationYear)) return shape("openalex");
+    seen.add(citationYear);
+    return [{ year: citationYear, cited_by_count: count }];
   });
   return { paper, countsByYear, referencedCount: numeric(item.referenced_works_count) };
 }

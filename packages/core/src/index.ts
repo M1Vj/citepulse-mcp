@@ -1,3 +1,5 @@
+export { doiIdentifier, pmidIdentifier, urlIdentifier } from "./input.ts";
+export { arxivIdentifier } from "./paper.ts";
 export { CitePulseError, InvalidInputError, OperationalFetchError, publicError, requirePaidCompletion } from "./errors.ts";
 export { createHttpHandler, json } from "./http.ts";
 export { handleMcp, MCP_PROTOCOL_VERSION, rpcError, SERVER_INFO } from "./mcp.ts";

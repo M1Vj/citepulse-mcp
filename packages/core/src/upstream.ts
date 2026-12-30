@@ -125,14 +125,19 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function retryDelay(header: string | null): number {
-  if (!header) return 350;
-  if (/^\d+$/.test(header)) return 1000 * Number(header);
-  const date = Date.parse(header);
-  return Number.isNaN(date) ? 350 : Math.max(0, date - Date.now());
+// null means the server requested a delay beyond our local retry budget.
+export function retryDelay(header: string | null, now = Date.now()): number | null {
+  const value = header?.trim() ?? "";
+  let wait = 350;
+  if (/^\d+$/.test(value)) wait = Number(value) * 1000;
+  else if (/^[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d\d:\d\d:\d\d GMT$/.test(value)) {
+    const date = Date.parse(value);
+    if (Number.isFinite(date) && new Date(date).toUTCString() === value) wait = date - now;
+  }
+  return Number.isFinite(wait) && wait <= RETRY_WAIT_LIMIT_MS ? Math.max(0, wait) : null;
 }
 
-type Attempt = { body: string | null } | { retryIn: number; status: number };
+type Attempt = { body: string | null } | { retryIn: number | null; status: number };
 
 export class Upstream {
   readonly #fetch: FetchLike;
@@ -197,7 +202,7 @@ export class Upstream {
         const result = await this.#slots.run(this.signal, async () => {
           const next = source === "crossref" ? Math.max(nextCrossref, isCrossrefList ? nextCrossrefList : 0) :
             source === "arxiv" ? nextArxiv : 0;
-          if (next >= this.deadlineAt) throw new OperationalFetchError(source, "pacing exceeds the tool deadline.", true);
+          if (Math.max(Date.now(), next) >= this.deadlineAt) throw new OperationalFetchError(source, "pacing exceeds the tool deadline.", true);
           await delay(next - Date.now(), this.signal);
           const now = Date.now();
           if (source === "crossref") nextCrossref = now + CROSSREF_DOI_INTERVAL_MS;
@@ -206,11 +211,10 @@ export class Upstream {
           return this.#attempt(source, url, allowMissing, (work) => { transport = work; });
         });
         if ("body" in result) return result.body;
-        const retryAt = Date.now() + result.retryIn;
+        const retryAt = Date.now() + (result.retryIn ?? RETRY_WAIT_LIMIT_MS);
         if (source === "crossref") nextCrossref = Math.max(nextCrossref, retryAt);
         if (source === "arxiv") nextArxiv = Math.max(nextArxiv, retryAt);
-        if (attempt === attempts - 1 || retryAt >= this.deadlineAt ||
-          (source !== "crossref" && result.retryIn > RETRY_WAIT_LIMIT_MS)) {
+        if (result.retryIn === null || attempt === attempts - 1 || retryAt >= this.deadlineAt) {
           throw new OperationalFetchError(source, `temporarily unavailable (HTTP ${result.status}).`);
         }
         if (!queue) await delay(result.retryIn, this.signal);

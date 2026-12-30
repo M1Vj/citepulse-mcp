@@ -11,6 +11,7 @@ const MAX_NAME = 150;
 const MAX_AUTHORS = 100;
 
 export function doiIdentifier(value: string, context: "input" | "registry" = "input"): string | null {
+  if (typeof value !== "string" || /[\p{Cc}\p{Cs}\p{Cf}]/u.test(value)) return null;
   let id = value.trim();
   let proseSuffixLength = 0;
   if (/^https?:\/\/(?:dx\.)?doi\.org\//i.test(id)) {
@@ -29,12 +30,31 @@ export function doiIdentifier(value: string, context: "input" | "registry" = "in
   if (id.split("/").some((segment) => segment === "." || segment === "..")) return null;
   if (proseSuffixLength) id = id.slice(0, -proseSuffixLength);
   id = id.toLowerCase();
-  return id.length <= MAX_DOI && /^10\.\d{4,}(?:\.\d+)*\/[^\s\p{Cc}\p{Cs}\\]+$/u.test(id) &&
+  return id.length <= MAX_DOI && /^10\.\d{4,}(?:\.\d+)*\/[^\s\p{Cc}\p{Cs}\p{Cf}\\]+$/u.test(id) &&
     !id.split("/").some((segment) => segment === "." || segment === "..") ? id : null;
 }
 
 export function openAlexIdentifier(value: string): string | null {
   return /^(?:https:\/\/openalex\.org\/)?(w[1-9]\d{0,19})\/?$/i.exec(value.trim())?.[1]?.toUpperCase() ?? null;
+}
+
+export function pmidIdentifier(value: unknown): string | null {
+  if (typeof value !== "string" || /[\p{C}]/u.test(value)) return null;
+  const raw = value.trim();
+  const match = /^(?:(?:pubmed|pmid): *|https?:\/\/(?:pubmed\.ncbi\.nlm\.nih\.gov\/|(?:www\.)?ncbi\.nlm\.nih\.gov\/pubmed\/))?([1-9]\d{0,8})\/?$/i.exec(raw);
+  return match?.[1] ?? null;
+}
+
+export function urlIdentifier(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2048 || /[\p{Cc}\p{Cs}\p{Cf}\\#]/u.test(value)) return null;
+  const raw = value.trim();
+  if (!/^https?:\/\/[^/@?\s]+(?:[/?]|$)/i.test(raw) || /\s|%(?![\da-f]{2})/i.test(raw)) return null;
+  try {
+    const url = new URL(raw);
+    return url.username || url.password || url.href.length > 2048 ? null : url.href;
+  } catch {
+    return null;
+  }
 }
 
 function object(value: unknown, fields: readonly string[], label: string): ObjectValue {
@@ -107,7 +127,11 @@ export function graphInput(input: unknown) {
 }
 
 export function referencesInput(input: unknown): Claim[] {
-  const { references } = object(input, ["references"], "Reference list");
+  // Keep the public validator convenient for direct callers while accepting the
+  // object-shaped tool payload used by transports.
+  const references = Array.isArray(input)
+    ? input
+    : object(input, ["references"], "Reference list").references;
   if (!Array.isArray(references) || references.length < 1 || references.length > MAX_LIMIT) {
     throw new InvalidInputError(`references must contain 1–${MAX_LIMIT} citations.`);
   }
