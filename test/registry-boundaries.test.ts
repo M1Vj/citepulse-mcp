@@ -29,6 +29,24 @@ test("retry delay rejects excess waits without overflowing or parsing numeric ga
   for (const value of [null, "1.5", "-1", "garbage"]) expect(retryDelay(value)).toBe(350);
 });
 
+test("a long Retry-After advances shared pacing beyond the local retry sleep budget", async () => {
+  const attempts: number[] = [];
+  let first = true;
+  const fetchImpl = async () => {
+    attempts.push(Date.now());
+    if (first) {
+      first = false;
+      return new Response(null, { status: 429, headers: { "Retry-After": "4" } });
+    }
+    return Response.json({ ok: true });
+  };
+  const firstRequest = new Upstream({ fetchImpl }, AbortSignal.timeout(1000), Date.now() + 1000).json("arxiv", "/first");
+  await expect(firstRequest).rejects.toThrow();
+  const second = new Upstream({ fetchImpl }, AbortSignal.timeout(6000), Date.now() + 6000).json("arxiv", "/second");
+  await expect(second).resolves.toEqual({ ok: true });
+  expect(attempts[1]! - attempts[0]!).toBeGreaterThanOrEqual(3990);
+}, 8000);
+
 const fixture = (body: unknown) => new Upstream({ fetchImpl: async () => Response.json(body) }, new AbortController().signal, Date.now() + 5000);
 test("malformed or incomplete evidence cannot become a clean retraction check or graph", async () => {
   const doi = "10.1234/a";

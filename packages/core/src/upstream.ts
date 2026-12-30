@@ -18,6 +18,7 @@ export interface UpstreamOptions {
 export const UPSTREAM_BODY_LIMIT = 4 * 1024 * 1024;
 const ATTEMPT_MS = 5500;
 const RETRY_WAIT_LIMIT_MS = 3500;
+const SERVER_COOLDOWN_LIMIT_MS = 60_000;
 const ARXIV_INTERVAL_MS = 3000;
 const CROSSREF_DOI_INTERVAL_MS = 110;
 const CROSSREF_LIST_INTERVAL_MS = 350;
@@ -127,6 +128,11 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
 
 // null means the server requested a delay beyond our local retry budget.
 export function retryDelay(header: string | null, now = Date.now()): number | null {
+  const wait = retryAfterMs(header, now);
+  return wait <= RETRY_WAIT_LIMIT_MS ? wait : null;
+}
+
+function retryAfterMs(header: string | null, now = Date.now()): number {
   const value = header?.trim() ?? "";
   let wait = 350;
   if (/^\d+$/.test(value)) wait = Number(value) * 1000;
@@ -134,10 +140,11 @@ export function retryDelay(header: string | null, now = Date.now()): number | nu
     const date = Date.parse(value);
     if (Number.isFinite(date) && new Date(date).toUTCString() === value) wait = date - now;
   }
-  return Number.isFinite(wait) && wait <= RETRY_WAIT_LIMIT_MS ? Math.max(0, wait) : null;
+  if (!Number.isFinite(wait)) return /^\d+$/.test(value) ? SERVER_COOLDOWN_LIMIT_MS : 350;
+  return Math.min(SERVER_COOLDOWN_LIMIT_MS, Math.max(0, wait));
 }
 
-type Attempt = { body: string | null } | { retryIn: number | null; status: number };
+type Attempt = { body: string | null } | { retryIn: number | null; cooldownMs: number; status: number };
 
 export class Upstream {
   readonly #fetch: FetchLike;
@@ -167,7 +174,8 @@ export class Upstream {
           signal.throwIfAborted();
           if (allowMissing && !response.redirected && response.status === 404) return { body: null };
           if (!response.redirected && (response.status === 429 || response.status === 503)) {
-            return { retryIn: retryDelay(response.headers.get("retry-after")), status: response.status };
+            const cooldownMs = retryAfterMs(response.headers.get("retry-after"));
+            return { retryIn: cooldownMs <= RETRY_WAIT_LIMIT_MS ? cooldownMs : null, cooldownMs, status: response.status };
           }
           throw new OperationalFetchError(source, `unexpected HTTP ${response.status}.`, response.status === 504);
         }
@@ -211,7 +219,7 @@ export class Upstream {
           return this.#attempt(source, url, allowMissing, (work) => { transport = work; });
         });
         if ("body" in result) return result.body;
-        const retryAt = Date.now() + (result.retryIn ?? RETRY_WAIT_LIMIT_MS);
+        const retryAt = Date.now() + result.cooldownMs;
         if (source === "crossref") nextCrossref = Math.max(nextCrossref, retryAt);
         if (source === "arxiv") nextArxiv = Math.max(nextArxiv, retryAt);
         if (result.retryIn === null || attempt === attempts - 1 || retryAt >= this.deadlineAt) {

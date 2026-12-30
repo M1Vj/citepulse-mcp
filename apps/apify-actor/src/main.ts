@@ -79,9 +79,15 @@ export function detectStandbyMode(env: Record<string, string | undefined>): bool
   return Boolean(env.ACTOR_STANDBY_PORT || env.ACTOR_WEB_SERVER_PORT);
 }
 
+export function shouldUseOfflineStandby(env: Record<string, string | undefined>, hosted: boolean): boolean {
+  return !hosted && env.CITEPULSE_OFFLINE_DEV === "1" && detectStandbyMode(env);
+}
+
 async function main() {
   const env = process.env;
-  const offlineStandby = env.CITEPULSE_OFFLINE_DEV === "1" && detectStandbyMode(env);
+  const { Actor } = await import("apify");
+  const hosted = Actor.isAtHome();
+  const offlineStandby = shouldUseOfflineStandby(env, hosted);
   if (offlineStandby) {
     const port = Number(env.ACTOR_STANDBY_PORT ?? env.ACTOR_WEB_SERVER_PORT ?? env.APIFY_CONTAINER_PORT ?? 4321);
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new InvalidInputError("Invalid Standby port.");
@@ -96,8 +102,6 @@ async function main() {
     return;
   }
 
-  const { Actor } = await import("apify");
-  const hosted = Actor.isAtHome();
   const standby = detectStandbyMode(env);
   if (!hosted && Actor.configuration.persistStorage) {
     // A fresh local storage root has no directories for the SDK's startup scan.
