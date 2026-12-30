@@ -3,7 +3,7 @@ import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createApifyStandbyHandler, detectStandbyMode, PPE_EVENTS, runSingleActorMode, type Charge } from "../apps/apify-actor/src/main.ts";
+import { createApifyStandbyHandler, detectStandbyMode, PPE_EVENTS, runSingleActorMode, shouldUseOfflineStandby, type Charge } from "../apps/apify-actor/src/main.ts";
 import prices from "../apps/apify-actor/.actor/pay_per_event.json";
 import actorInputSchema from "../apps/apify-actor/.actor/input_schema.json";
 import worker, { createWorkerHandler, type Env } from "../apps/worker/src/index.ts";
@@ -147,6 +147,11 @@ test("manual redirects, malformed upstream bodies and long Retry-After are zero-
     expect(calls.filter((url) => url.hostname === "api.datacite.org")).toHaveLength(1);
     expect(calls.some((url) => url.hostname === "other.invalid")).toBe(false);
   }
+});
+
+test("hosted Actors never take the offline standby shortcut", () => {
+  expect(shouldUseOfflineStandby({ CITEPULSE_OFFLINE_DEV: "1", CITEPULSE_ACTOR_MODE: "standby" }, true)).toBe(false);
+  expect(shouldUseOfflineStandby({ CITEPULSE_OFFLINE_DEV: "1", CITEPULSE_ACTOR_MODE: "standby" }, false)).toBe(true);
 });
 
 test("streamed upstream payloads exceeding 4 MiB are cancelled and never charged", async () => {

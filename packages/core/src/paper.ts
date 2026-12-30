@@ -159,9 +159,11 @@ export function doiPath(doi: string): string {
 }
 
 export function arxivIdentifier(value: string): string | undefined {
-  const id = value.replace(/^(?:https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/|arxiv:)/i, "")
-    .replace(/\.pdf$/i, "").replace(/v\d+$/i, "").toLowerCase();
-  return /^(?:\d{4}\.\d{4,5}|[a-z][a-z.-]*\/\d{7})$/.test(id) ? id : undefined;
+  if (typeof value !== "string" || value.length > 2048 || /[\p{C}\\]/u.test(value)) return undefined;
+  const raw = value.trim();
+  const path = /^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf)\/([^?#]+)(?:[?#].*)?$/i.exec(raw);
+  const id = (path?.[1] ?? raw.replace(/^arxiv: */i, "")).replace(/\.pdf$/i, "").replace(/v[1-9]\d*$/i, "").toLowerCase();
+  return /^(?:\d{2}(?:0[1-9]|1[0-2])\.\d{4,5}|[a-z]+(?:[.-][a-z]+)*\/\d{2}(?:0[1-9]|1[0-2])\d{3})$/.test(id) ? id : undefined;
 }
 
 function arxivFromDoi(doi?: string): string | undefined {

@@ -79,29 +79,58 @@ export function detectStandbyMode(env: Record<string, string | undefined>): bool
   return Boolean(env.ACTOR_STANDBY_PORT || env.ACTOR_WEB_SERVER_PORT);
 }
 
+export function shouldUseOfflineStandby(env: Record<string, string | undefined>, hosted: boolean): boolean {
+  return !hosted && env.CITEPULSE_OFFLINE_DEV === "1" && detectStandbyMode(env);
+}
+
 async function main() {
-  const { Actor } = await import("apify");
   const env = process.env;
+  const { Actor } = await import("apify");
   const hosted = Actor.isAtHome();
+  const offlineStandby = shouldUseOfflineStandby(env, hosted);
+  if (offlineStandby) {
+    const port = Number(env.ACTOR_STANDBY_PORT ?? env.ACTOR_WEB_SERVER_PORT ?? env.APIFY_CONTAINER_PORT ?? 4321);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new InvalidInputError("Invalid Standby port.");
+    const handler = createApifyStandbyHandler({
+      charge: async () => ({ chargedCount: 1 }),
+      multiTenant: false,
+      openAlexApiKey: env.OPENALEX_API_KEY,
+      crossrefMailto: env.CROSSREF_MAILTO,
+    });
+    const server = Bun.serve({ port, hostname: "127.0.0.1", fetch: handler.fetch });
+    console.log(`CitePulse Standby listening on port ${server.port}.`);
+    return;
+  }
+
+  const standby = detectStandbyMode(env);
   if (!hosted && Actor.configuration.persistStorage) {
     // A fresh local storage root has no directories for the SDK's startup scan.
     await Promise.all(["key_value_stores", "datasets", "request_queues"].map((name) =>
       mkdir(join(Actor.configuration.storageDir, name), { recursive: true })));
   }
   await Actor.init();
-  const offline = !hosted && env.CITEPULSE_OFFLINE_DEV === "1";
-  const charge: Charge = offline ? async () => ({ chargedCount: 1 }) : (params) => Actor.charge(params);
-  const options = { charge, openAlexApiKey: env.OPENALEX_API_KEY, crossrefMailto: env.CROSSREF_MAILTO };
-  if (detectStandbyMode(env)) {
+  const charge: Charge = (params) => Actor.charge(params);
+  if (standby) {
     const port = Number(env.ACTOR_STANDBY_PORT ?? env.ACTOR_WEB_SERVER_PORT ?? env.APIFY_CONTAINER_PORT ?? 4321);
     if (!Number.isInteger(port) || port < (hosted ? 1 : 0) || port > 65535) throw new InvalidInputError("Invalid Standby port.");
-    const handler = createApifyStandbyHandler({ ...options, multiTenant: Actor.getChargingManager().isMultiTenant });
+    const handler = createApifyStandbyHandler({
+      charge,
+      openAlexApiKey: env.OPENALEX_API_KEY,
+      crossrefMailto: env.CROSSREF_MAILTO,
+      multiTenant: Actor.getChargingManager().isMultiTenant,
+    });
     const server = Bun.serve({ port, hostname: hosted ? "0.0.0.0" : "127.0.0.1", fetch: handler.fetch });
-    console.info(`CitePulse Standby listening on port ${server.port}.`);
+    console.log(`CitePulse Standby listening on port ${server.port}.`);
     return;
   }
   try {
-    await runSingleActorMode({ ...options, input: await Actor.getInput(), pushData: (receipt) => Actor.pushData(receipt) });
+    await runSingleActorMode({
+      charge,
+      openAlexApiKey: env.OPENALEX_API_KEY,
+      crossrefMailto: env.CROSSREF_MAILTO,
+      input: await Actor.getInput(),
+      pushData: (receipt) => Actor.pushData(receipt),
+    });
     await Actor.exit();
   } catch (error) {
     const failure = publicError(error);
